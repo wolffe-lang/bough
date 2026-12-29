@@ -95,7 +95,7 @@ fn icon(mut image: pigment.Bitmap, picture: int, left: int, top: int, num: int, 
     for y in 0..rows.len {
         let row = rows[y].bytes()
         for x in 0..row.len {
-            if row[x] != 35 then continue
+            if (row[x] as int) != 35 then continue
             let dx = px(x, num, den)
             let dy = px(y, num, den)
             let width = px(x + 1, num, den) - dx
