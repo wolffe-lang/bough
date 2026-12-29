@@ -12,7 +12,6 @@ use std.env
 use std.fs
 use std.list
 use std.time
-use std.time.local
 use theme
 use timber.letters
 
@@ -220,18 +219,7 @@ fn rgb(word: int) -> pigment.Color {
 fn refresh_clock(mut c: clock.Clock) {
     let wall = time.unix_ms()
     let mono = time.monotonic_ns() / 1000000
-    let remainder = (wall % 1000 + 1000) % 1000
-    let seconds = (wall - remainder) / 1000
-    let civil = local.local(seconds) else |_| {
-        let utc = (seconds % 86400 + 86400) % 86400
-        let _ = clock.refresh(mut c, clock.Sample {
-            wall_ms: wall, monotonic_ms: mono, hour: utc / 3600, minute: utc % 3600 / 60, local: false,
-        }, true)
-        return
-    }
-    let _ = clock.refresh(mut c, clock.Sample {
-        wall_ms: wall, monotonic_ms: mono, hour: civil.hour, minute: civil.minute, local: true,
-    }, true)
+    let _ = clock.refresh(mut c, clock.system_sample(wall, mono), true)
 }
 
 fn words(image: pigment.Bitmap, w: int, h: int) -> List[u32] {

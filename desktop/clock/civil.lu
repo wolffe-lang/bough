@@ -1,5 +1,7 @@
 //! The source of local civil time for a clock sample.
 
+use std.time
+
 /// An explicit TZ value, or the machine's local-time file when TZ is unset.
 pub struct ZoneSource {
     pub set: bool,
@@ -7,7 +9,31 @@ pub struct ZoneSource {
     pub local_file: str,
 }
 
-/// A civil sample from the selected zone. Unavailable data is marked as UTC.
-pub fn civil_sample(wall: int, monotonic: int, _source: ZoneSource) -> Sample {
-    Sample { wall_ms: wall, monotonic_ms: monotonic, hour: 0, minute: 0, local: false }
+fn floor_seconds(wall: int) -> int {
+    let remainder = (wall % 1000 + 1000) % 1000
+    (wall - remainder) / 1000
+}
+
+fn in_utc(wall: int, monotonic: int, seconds: int) -> Sample {
+    let utc = (seconds % 86400 + 86400) % 86400
+    Sample { wall_ms: wall, monotonic_ms: monotonic, hour: utc / 3600, minute: utc % 3600 / 60, local: false }
+}
+
+fn in_local(wall: int, monotonic: int, got: time.Local) -> Sample {
+    Sample { wall_ms: wall, monotonic_ms: monotonic, hour: got.hour, minute: got.minute, local: true }
+}
+
+/// Sample the system's TZ or /etc/localtime; do not substitute unmarked UTC.
+pub fn system_sample(wall: int, monotonic: int) -> Sample {
+    let seconds = floor_seconds(wall)
+    let got = time.local(seconds) else |_| return in_utc(wall, monotonic, seconds)
+    in_local(wall, monotonic, got)
+}
+
+/// The same civil sample with explicit environment and file inputs.
+pub fn civil_sample(wall: int, monotonic: int, source: ZoneSource) -> Sample {
+    let seconds = floor_seconds(wall)
+    let zone = if source.set then source.value else source.local_file
+    let got = time.local_in(zone, seconds) else |_| return in_utc(wall, monotonic, seconds)
+    in_local(wall, monotonic, got)
 }

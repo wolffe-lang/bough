@@ -4,7 +4,9 @@ use std.fs
 
 fn scratch_name(kind: str) -> str {
     let directory = env.get("TMPDIR") else "target"
-    fs.join(directory, "bough-zone-{env.pid()}-{kind}")
+    let here = env.cwd() else ""
+    let absolute = if directory.starts_with("/") then directory else fs.join(here, directory)
+    fs.join(absolute, "bough-zone-{env.pid()}-{kind}")
 }
 
 fn fixed_zone() -> List[byte] {
