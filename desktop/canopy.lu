@@ -2,11 +2,17 @@
 //!
 //! Canopy's first surface: a passive Bough on the first usable output.
 
+use bough
 use bough_panel
 use bough_trace
+use clock
 use far
 use pigment
+use std.env
+use std.fs
 use std.list
+use std.time
+use std.time.local
 use theme
 use timber.letters
 
@@ -26,6 +32,18 @@ struct Picture {
     height: int,
     num: int,
     den: int,
+    clock_box: bough.Box,
+    second: int,
+}
+
+struct Buffers {
+    picture: Picture,
+    file: far.SharedFile,
+    first_id: int,
+    second_id: int,
+    first_free: bool,
+    second_free: bool,
+    shown: str,
 }
 
 struct Bar {
@@ -36,7 +54,21 @@ struct Bar {
     height: int,
     limit: int,
     dark: bool,
+    clock_on: bool,
+    watch: clock.Clock,
     next: Picture,
+    buffers: Buffers,
+}
+
+fn no_picture() -> Picture {
+    Picture {
+        pool: 0, bytes: 0, serial: 0, width: 0, height: 0, num: 1, den: 1,
+        clock_box: bough.Box { x: 0, y: 0, width: 0, height: 0 }, second: 0,
+    }
+}
+
+fn no_file() -> far.SharedFile {
+    far.SharedFile { file: fs.File { fd: -1 }, size: 0, band: List[byte]() }
 }
 
 fn blank() -> Bar {
@@ -48,7 +80,13 @@ fn blank() -> Bar {
         height: 0,
         limit: 0,
         dark: false,
-        next: Picture { pool: 0, bytes: 0, serial: 0, width: 0, height: 0, num: 1, den: 1 },
+        clock_on: (env.get("CANOPY_CLOCK") else "") != "off",
+        watch: clock.new(),
+        next: no_picture(),
+        buffers: Buffers {
+            picture: no_picture(), file: no_file(), first_id: 0, second_id: 0,
+            first_free: false, second_free: false, shown: "",
+        },
     }
 }
 
@@ -79,8 +117,26 @@ fn discard_pool(mut c: far.Connection, mut bar: Bar) -> bool {
     far.pool_end(mut c.client, p)
 }
 
+fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
+    let _ = clock.refresh(mut bar.watch, clock.Sample {
+        wall_ms: 0, monotonic_ms: 0, hour: 0, minute: 0, local: false,
+    }, false)
+    if bar.buffers.first_id == 0 then return true
+    let first = far.BufferId { id: bar.buffers.first_id }
+    let second = far.BufferId { id: bar.buffers.second_id }
+    let pool = far.PoolId { id: bar.buffers.picture.pool }
+    far.close_memory(take bar.buffers.file)
+    bar.buffers.file = no_file()
+    bar.buffers.first_id = 0
+    bar.buffers.second_id = 0
+    bar.buffers.first_free = false
+    bar.buffers.second_free = false
+    bar.buffers.shown = ""
+    far.buffer_end(mut c.client, first) && far.buffer_end(mut c.client, second) && far.pool_end(mut c.client, pool)
+}
+
 fn retire(mut c: far.Connection, mut bar: Bar) -> bool {
-    if !discard_pool(mut c, mut bar) then return false
+    if !discard_pool(mut c, mut bar) || !stop_clock(mut c, mut bar) then return false
     if bar.panel != 0 && !far.panel_end(mut c.client, far.PanelId { id: bar.panel }) then return false
     if bar.surface != 0 && !far.surface_end(mut c.client, far.SurfaceId { id: bar.surface }) then return false
     bar.on = 0
@@ -119,11 +175,28 @@ fn place_bar(mut c: far.Connection, mut bar: Bar) -> bool {
     retire(mut c, mut bar)
 }
 
+fn clock_box(p: far.SurfaceConfigure, on: bool) -> bough.Box {
+    let empty = bough.Box { x: 0, y: 0, width: 0, height: 0 }
+    if !on then return empty
+    let face = letters.face(p.scale_num, p.scale_den) else |_| return empty
+    let out = clock.box(p.width, p.height, p.scale_num, p.scale_den,
+        letters.width(face, "00:00 UTC", 0), letters.height(face, 0))
+    let pad = (12 * p.scale_num + p.scale_den / 2) / p.scale_den
+    let left = 2 * pad + letters.width(face, "Bough", 0)
+    letters.end(take face)
+    if out.x < left then empty else out
+}
+
 fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) -> bool {
     if got.object != bar.surface then return true
     if got.output.id != bar.on || got.height != bar.height || bar.limit <= 0 then return false
-    let size = bough_panel.pool_bytes(got.width, got.height, bar.limit as u64)
-    if size == 0 || !discard_pool(mut c, mut bar) then return false
+    let base = bough_panel.pool_bytes(got.width, got.height, bar.limit as u64)
+    if base == 0 || !discard_pool(mut c, mut bar) || !stop_clock(mut c, mut bar) then return false
+    let frame = got.width * got.height * 4
+    let offset = (frame + 63) / 64 * 64
+    let box = clock_box(got, bar.clock_on && offset + frame <= bar.limit)
+    let second = if box.width > 0 then offset else 0
+    let size = if second + frame > base then second + frame else base
     let p = far.desk_make_pool(mut c.client, far.root_desk(c.client), size)
     if p.id == 0 then return false
     bar.next = Picture {
@@ -134,6 +207,8 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
         height: got.height,
         num: got.scale_num,
         den: got.scale_den,
+        clock_box: box,
+        second: second,
     }
     true
 }
@@ -142,7 +217,40 @@ fn rgb(word: int) -> pigment.Color {
     pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
 }
 
-fn paint(p: Picture, dark: bool) -> List[u32] ! {no_memory} {
+fn refresh_clock(mut c: clock.Clock) {
+    let wall = time.unix_ms()
+    let mono = time.monotonic_ns() / 1000000
+    let remainder = (wall % 1000 + 1000) % 1000
+    let seconds = (wall - remainder) / 1000
+    let civil = local.local(seconds) else |_| {
+        let utc = (seconds % 86400 + 86400) % 86400
+        let _ = clock.refresh(mut c, clock.Sample {
+            wall_ms: wall, monotonic_ms: mono, hour: utc / 3600, minute: utc % 3600 / 60, local: false,
+        }, true)
+        return
+    }
+    let _ = clock.refresh(mut c, clock.Sample {
+        wall_ms: wall, monotonic_ms: mono, hour: civil.hour, minute: civil.minute, local: true,
+    }, true)
+}
+
+fn words(image: pigment.Bitmap, w: int, h: int) -> List[u32] {
+    var pixels = List[u32]()
+    for row in 0..h {
+        for column in 0..w {
+            (mut pixels).push(pigment.pixel(image, column, row) as u32)
+        }
+    }
+    pixels
+}
+
+fn paint_text(mut image: pigment.Bitmap, mut face: letters.Face, x: int, y: int, w: int, label: str, ink: pigment.Color) {
+    let bytes = label.bytes()
+    let left = x + w - letters.width(face, label, 0)
+    letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
+}
+
+fn paint(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
     var face = letters.face(p.num, p.den) else return no_memory
     var image = pigment.bitmap(p.width, p.height, pigment.BGRX) else {
         letters.end(take face)
@@ -156,15 +264,33 @@ fn paint(p: Picture, dark: bool) -> List[u32] ! {no_memory} {
     let x = (12 * p.num + p.den / 2) / p.den
     let high = letters.height(face, 0)
     if high <= y {
-        let label = letters.fit(face, "Bough", 0, p.width - 2 * x, false).bytes()
-        letters.draw(mut image, area, x, (y - high) / 2, label, 0, label.len, mut face, rgb(theme.colour(palette, dark, theme.TEXT)))
+        let left = if p.clock_box.width > 0 then p.clock_box.x - 2 * x else p.width - 2 * x
+        let title = letters.fit(face, "Bough", 0, left, false).bytes()
+        letters.draw(mut image, area, x, (y - high) / 2, title, 0, title.len, mut face, rgb(theme.colour(palette, dark, theme.TEXT)))
     }
-    var pixels = List[u32]()
-    for row in 0..p.height {
-        for column in 0..p.width {
-            (mut pixels).push(pigment.pixel(image, column, row) as u32)
-        }
+    if p.clock_box.width > 0 {
+        paint_text(mut image, mut face, p.clock_box.x, p.clock_box.y, p.clock_box.width, label,
+            rgb(theme.colour(palette, dark, theme.TEXT)))
     }
+    let pixels = words(image, p.width, p.height)
+    pigment.end_bitmap(take image)
+    letters.end(take face)
+    pixels
+}
+
+fn clock_pixels(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
+    var face = letters.face(p.num, p.den) else return no_memory
+    let r = copy p.clock_box
+    var image = pigment.bitmap(r.width, r.height, pigment.BGRX) else {
+        letters.end(take face)
+        return no_memory
+    }
+    let palette = theme.usual()
+    // The clock lies entirely on the unchanged, solid portion of Bough.
+    pigment.fill(mut image, pigment.area(image), pigment.rect(0, 0, r.width, r.height),
+        rgb(theme.colour(palette, dark, theme.STRIP)))
+    paint_text(mut image, mut face, 0, 0, r.width, label, rgb(theme.colour(palette, dark, theme.TEXT)))
+    let pixels = words(image, r.width, r.height)
     pigment.end_bitmap(take image)
     letters.end(take face)
     pixels
@@ -173,13 +299,21 @@ fn paint(p: Picture, dark: bool) -> List[u32] ! {no_memory} {
 fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool {
     if got.object != bar.next.pool || bar.next.pool == 0 then return true
     let p = copy bar.next
-    let pixels = paint(p, bar.dark) else |_| return false
+    if p.second > 0 { refresh_clock(mut bar.watch) }
+    let label = clock.label(bar.watch)
+    let pixels = paint(p, bar.dark, label) else |_| return false
     var file = far.open_memory(got.memory, p.bytes) else |_| return false
     let image = far.Image { offset: 0, stride: p.width * 4, width: p.width, height: p.height }
     var okay = true
     far.write_pixels(mut file, image, pixels, 0, 0, p.width, p.height) else |_| { okay = false }
-    far.close_memory(take file)
-    if !okay then return false
+    if okay && p.second > 0 {
+        let back = far.Image { offset: p.second, stride: p.width * 4, width: p.width, height: p.height }
+        far.write_pixels(mut file, back, pixels, 0, 0, p.width, p.height) else |_| { okay = false }
+    }
+    if !okay {
+        far.close_memory(take file)
+        return false
+    }
     let pool = far.PoolId { id: p.pool }
     let surface = far.SurfaceId { id: bar.surface }
     if !far.pool_opened(mut c.client, pool) then return false
@@ -190,8 +324,47 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     if !far.surface_attach(mut c.client, surface, buf) then return false
     if !far.surface_damage(mut c.client, surface, [whole]) then return false
     if !far.surface_commit(mut c.client, surface) then return false
-    // The server keeps the bytes while the committed picture needs them.
-    far.buffer_end(mut c.client, buf) && discard_pool(mut c, mut bar)
+    if p.second == 0 {
+        far.close_memory(take file)
+        // The server keeps the bytes while the committed picture needs them.
+        return far.buffer_end(mut c.client, buf) && discard_pool(mut c, mut bar)
+    }
+    let back = far.pool_make_buffer(mut c.client, pool, p.second, p.width, p.height, p.width * 4, far.FORMAT_BGRX)
+    if back.id == 0 then return false
+    bar.next.pool = 0
+    bar.buffers = Buffers {
+        file: file, picture: p, first_id: buf.id, second_id: back.id,
+        first_free: false, second_free: true, shown: copy label,
+    }
+    true
+}
+
+// A free buffer has the same static pixels, but not necessarily the last clock text.
+// Replace its whole clock rectangle, attach it and damage just that rectangle.
+fn show_clock(mut c: far.Connection, mut bar: Bar) -> int {
+    if bar.buffers.first_id == 0 then return 0
+    let label = clock.label(bar.watch)
+    if label == bar.buffers.shown then return 0
+    let use_first = bar.buffers.first_free
+    if !use_first && !bar.buffers.second_free then return 0
+    let p = copy bar.buffers.picture
+    let r = copy p.clock_box
+    let pixels = clock_pixels(p, bar.dark, label) else |_| return -1
+    let base = if use_first then 0 else p.second
+    let part = far.Image {
+        offset: base + (r.y * p.width + r.x) * 4,
+        stride: p.width * 4, width: r.width, height: r.height,
+    }
+    far.write_pixels(mut bar.buffers.file, part, pixels, 0, 0, r.width, r.height) else |_| return -1
+    let id = if use_first then bar.buffers.first_id else bar.buffers.second_id
+    let surface = far.SurfaceId { id: bar.surface }
+    let damage = far.Rect { x: r.x, y: r.y, width: r.width, height: r.height }
+    if !far.surface_attach(mut c.client, surface, far.BufferId { id: id }) then return -1
+    if !far.surface_damage(mut c.client, surface, [damage]) then return -1
+    if !far.surface_commit(mut c.client, surface) then return -1
+    if use_first { bar.buffers.first_free = false } else { bar.buffers.second_free = false }
+    bar.buffers.shown = copy label
+    1
 }
 
 fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
@@ -227,6 +400,16 @@ fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     true
 }
 
+fn clock_commit(mut c: far.Connection, mut bar: Bar, mut r: bough_trace.Recorder) -> int {
+    let drew = show_clock(mut c, mut bar)
+    if drew < 0 then return 5
+    if drew > 0 {
+        let box = copy bar.buffers.picture.clock_box
+        bough_trace.stamp(mut r, "clock-commit", box.width, box.height) else |_| return 6
+    }
+    0
+}
+
 fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
     if far.root_shell(c.client).id == 0 {
         print("canopy: the server did not grant the shell group")
@@ -235,9 +418,22 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
     var bar = blank()
     loop {
         region turn {
-            let e = bough_trace.next_event(mut c, mut r) else |e| match e {
+            let e = bough_trace.next_before(mut c, mut r, clock.deadline(bar.watch)) else |e| match e {
                 trace_failed => { return 6 },
                 closed => { return 0 },
+            }
+            if e.kind == far.NOTHING {
+                refresh_clock(mut bar.watch)
+                let status = clock_commit(mut c, mut bar, mut r)
+                if status != 0 then return status
+                continue
+            }
+            if e.kind == far.BUFFER_RELEASE {
+                if e.object == bar.buffers.first_id { bar.buffers.first_free = true }
+                if e.object == bar.buffers.second_id { bar.buffers.second_free = true }
+                let status = clock_commit(mut c, mut bar, mut r)
+                if status != 0 then return status
+                continue
             }
             if e.kind == far.SHELL_REPLACED || e.kind == far.LINK_GOODBYE then return 0
             if e.kind == far.KEYBOARD_ENTER || e.kind == far.KEYBOARD_KEY || e.kind == far.KEYBOARD_TEXT {

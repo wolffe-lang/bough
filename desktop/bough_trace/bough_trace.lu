@@ -34,10 +34,15 @@ pub fn stamp(mut r: Recorder, kind: str, width: int, height: int) -> () ! {trace
 /// Why the connection could not provide another event for the witness.
 pub error WaitError = {closed, trace_failed}
 
-/// Wait as the normal connection does. When recording, count each actual blocking wait return once.
-/// The one watched source is the connection (read or pending write); a return with no source is not a protocol wake.
+/// Wait indefinitely for the next connection event.
 pub fn next_event(mut c: far.Connection, mut r: Recorder) -> far.Event ! WaitError {
-    if !r.active {
+    next_before(mut c, mut r, -1)?
+}
+
+/// Wait for connection readiness or a monotonic millisecond deadline.
+/// A due timer returns `far.NOTHING`; recording counts actual blocking wait returns.
+pub fn next_before(mut c: far.Connection, mut r: Recorder, due: int) -> far.Event ! WaitError {
+    if !r.active && due < 0 {
         let e = far.next_event(mut c) else return closed
         return e
     }
@@ -47,11 +52,16 @@ pub fn next_event(mut c: far.Connection, mut r: Recorder) -> far.Event ! WaitErr
         if e.kind != far.NOTHING then return e
         far.write_ready(mut c)
         if !far.is_open(c) then return closed
+        let ms = if due < 0 then -1 else due - time.monotonic_ns() / 1000000
+        if due >= 0 && ms <= 0 then return e
         region step {
             var sources = [far.socket(c)]
             if far.wants_write(c) then (mut sources).push(far.socket_to_write(c))
-            let (ready, _) = os_wait_ready(sources, 0, -1) else return closed
-            stamp(mut r, if ready.len == 0 then "other" else "protocol", 0, 0)?
+            let (ready, _) = os_wait_ready(sources, 0, ms) else return closed
+            let timer = ready.len == 0 && due >= 0 && time.monotonic_ns() / 1000000 >= due
+            let why = if timer then "timer" else if ready.len == 0 then "other" else "protocol"
+            stamp(mut r, why, 0, 0)?
+            if timer then return e
         }
         far.read_ready(mut c)
     }
