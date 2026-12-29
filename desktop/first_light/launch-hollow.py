@@ -11,7 +11,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 START = 'BOUGH launcher ready for its manager'
-MAPPED = 'BOUGH launcher mapped Hollow'
+MAPPED = 'BOUGH launcher mapped Hollow with its own title'
 
 
 def fixture_script(path, commands):
@@ -26,6 +26,9 @@ def main(server, canopy, manager, hollow, descriptor, scratch):
     spec = importlib.util.spec_from_file_location('bough_first_light', HERE / 'run.py')
     rig = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rig)
+    pixels_spec = importlib.util.spec_from_file_location('bough_launch_pixels', HERE / 'launch-headless.py')
+    pixels = importlib.util.module_from_spec(pixels_spec)
+    pixels_spec.loader.exec_module(pixels)
     with tempfile.TemporaryDirectory(prefix='bh-', dir=scratch) as directory:
         work = Path(directory)
         display, apps, programs, home = (work / word for word in ('d', 'apps', 'programs', 'home'))
@@ -48,6 +51,7 @@ def main(server, canopy, manager, hollow, descriptor, scratch):
         # Give the authenticated manager its own start turn before any clicks. A deliberately
         # absent Glade gets a click first; that cannot cause a start.
         scenario = work / 'scenario'
+        empty, titled = (work / name for name in ('before-hollow', 'titled-hollow'))
         scenario.write_text(f'''limit 6000
 wait shell 1
 wait panels 1
@@ -57,12 +61,17 @@ screen 210 16
 click left
 pause 100
 wait windows 0
+screen 400 350
+save {empty}
 screen 128 16
 click left
 wait app hollow
+wait title hollow
 wait windows 1
-say {MAPPED}
+screen 400 350
 pause 300
+save {titled}
+say {MAPPED}
 wait windows 1
 close 1
 wait windows 0
@@ -95,6 +104,11 @@ wait windows 0
                     raise ValueError('a keyboard event reached Bough')
                 if kinds.count('launch-request') != 1:
                     raise ValueError('no single outbound start request was observed')
+                if pixels.crop(empty, 214, 262, 7, 24) == pixels.crop(titled, 214, 262, 7, 24):
+                    raise ValueError('the only window had title hollow but no title tile appeared')
+                title_ink = {pixel for row in pixels.crop(titled, 214, 262, 7, 24) for pixel in row}
+                if len(title_ink) < 2:
+                    raise ValueError('the only window had title hollow but the bar tile has no text ink')
                 if kinds.count('launch-started') != 1:
                     raise ValueError('no single matching successful launch receipt was observed')
             except (OSError, ValueError, subprocess.SubprocessError):
@@ -103,6 +117,7 @@ wait windows 0
             finally:
                 rig.finish(proc)
     print('PASS launch-headless.hollow-one-process-and-window')
+    print('PASS launch-headless.hollow-real-title')
 
 
 if __name__ == '__main__':

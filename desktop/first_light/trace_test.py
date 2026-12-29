@@ -42,6 +42,26 @@ class TraceRows(unittest.TestCase):
         rows.insert(5, "119999 111199 list-commit 420 31")
         self.assertEqual(trace.observation(rows, 42, 60000)[0]["other_commits"], 1)
 
+    def test_pointer_trace_keeps_fixed_coordinates_and_associates_sends_with_release(self):
+        rows = self.rows()[:5] + [
+            "119999 111199 pointer-press 32768 4096",
+            "119999 111199 pointer-motion 47616 4096",
+            "119999 111199 pointer-motion 33280 15360",
+            "119999 111199 pointer-release 33280 15360",
+            "119999 111199 pointer-press 32768 4096",
+            "119999 111199 pointer-motion 33280 -256",
+            "119999 111199 pointer-motion 32768 4096",
+            "119999 111199 pointer-release 32768 4096",
+            "119999 111199 launch-request 0 0",
+        ] + self.rows()[5:]
+        self.assertEqual(trace.launch_gestures(rows), [
+            ((32768, 4096), ((47616, 4096), (33280, 15360)), (33280, 15360), 0),
+            ((32768, 4096), ((33280, -256), (32768, 4096)), (32768, 4096), 1),
+        ])
+        self.assertEqual(trace.observation(rows, 42, 60000), trace.observation(self.rows(), 42, 60000))
+        with self.assertRaisesRegex(ValueError, "did not follow a release"):
+            trace.launch_gestures(rows[:7] + ["119999 111199 launch-request 0 0"] + rows[7:])
+
     def test_counts_real_wait_returns_in_half_open_minutes(self):
         out = trace.observation(self.rows(), 42, 60000)
         self.assertEqual(len(out), 10)

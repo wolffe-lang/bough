@@ -65,6 +65,8 @@ screen 400 350
 save {before}
 screen 128 16
 press left
+screen 186 16
+pause 90
 screen 130 60
 pause 90
 release left
@@ -123,10 +125,23 @@ wait windows 0
             rule = crop(before, 95, 184, 4, 5)[0]
             if rule[0] == rule[1] or any(colour != rule[1] for colour in rule[1:]):
                 raise ValueError('unavailable: no pin border was drawn before launch')
-            if crop(before, 190, 438) != crop(outside, 190, 438):
-                raise ValueError('release-outside: releasing outside the button changed launch feedback')
-            if kinds.count('launch-request') != 1:
-                raise ValueError('drag-back: expected exactly one request after returning to the button')
+            reader_spec = importlib.util.spec_from_file_location('bough_trace', HERE / 'trace.py')
+            reader = importlib.util.module_from_spec(reader_spec)
+            reader_spec.loader.exec_module(reader)
+            gestures = reader.launch_gestures(lines)
+            pin = (128 * 256, 16 * 256)
+            gap = (186 * 256, 16 * 256)
+            beyond_bar = (130 * 256, 60 * 256)
+            if len(gestures) != 2:
+                raise ValueError(f'gestures: expected two complete gestures, got {gestures!r}')
+            press, motion, release, sends = gestures[0]
+            if (press, release, sends) != (pin, beyond_bar, 0) or gap not in motion or beyond_bar not in motion:
+                raise ValueError(f'release-outside: expected gap and outside motion, outside release, no send; got {gestures[0]!r}')
+            if crop(before, 96, 184, 4, 28) != crop(outside, 96, 184, 4, 28):
+                raise ValueError('release-outside: the Hollow button itself changed before any valid launch')
+            press, motion, release, sends = gestures[1]
+            if (press, release, sends) != (pin, pin, 1) or beyond_bar not in motion or pin not in motion:
+                raise ValueError(f'drag-back: expected outside and return motion and one send on release; got {gestures[1]!r}')
             if crop(before, 350, 415) == crop(rejected, 350, 415):
                 raise ValueError('unavailable: the rejected click showed no status')
             if crop(before, 350, 415) != crop(settled, 350, 415):
