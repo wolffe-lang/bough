@@ -53,7 +53,7 @@ def run(server, canopy, ordinary, work):
     (catalogue / 'hollow.aurora-app').write_text('aurora-app 1\nunit = hollow\nname = Hollow\n', encoding='ascii')
     scenario = work / 'scenario'
     gate = work / 'open-fixture'
-    before, rejected, settled = (work / name for name in ('before', 'rejected', 'settled'))
+    before, dragged, rejected, settled = (work / name for name in ('before', 'dragged', 'rejected', 'settled'))
     scenario.write_text(f'''limit 5000
 wait shell 1
 wait panels 1
@@ -70,6 +70,7 @@ screen 128 16
 release left
 screen 400 350
 pause 150
+save {dragged}
 screen 128 16
 click left
 screen 400 350
@@ -117,6 +118,8 @@ wait windows 0
             rule = crop(before, 95, 184, 4, 5)[0]
             if rule[0] == rule[1] or any(colour != rule[1] for colour in rule[1:]):
                 raise ValueError('unavailable: no pin border was drawn before launch')
+            if crop(before, 190, 438) != crop(dragged, 190, 438):
+                raise ValueError('drag-away: dragging off and back should not start a program')
             if crop(before, 350, 415) == crop(rejected, 350, 415):
                 raise ValueError('unavailable: the rejected click showed no status')
             if crop(before, 350, 415) != crop(settled, 350, 415):
