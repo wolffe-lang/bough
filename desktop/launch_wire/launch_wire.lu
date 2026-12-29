@@ -4,7 +4,9 @@ use far
 use launch_action
 
 /// Write one start command with a nonzero tag.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn request(mut _client: far.Client, _unit: str, _tag: int) -> bool { false }
 
 /// Pass a decoded commands outcome to the launch state.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn reply(mut _state: launch_action.State, _event: far.Event, _now: int) -> bool { false }

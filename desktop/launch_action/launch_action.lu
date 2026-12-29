@@ -15,18 +15,23 @@ pub struct View {
 pub fn new() -> State { State { phase: 0 } }
 
 /// Arm a primary press on a visible unit, if possible.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn press(mut _state: State, _unit: str) {}
 
 /// Cancel an armed gesture when it leaves its button.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn motion(mut _state: State, _unit: str) {}
 
 /// Return the unit of one eligible complete click and reserve its tag.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn release(mut _state: State, _unit: str, _label: str, _tag: int) -> str { "" }
 
 /// Process acceptance or rejection for the outstanding tag.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn ran(mut _state: State, _tag: int, _outcome: int, _step: int, _now: int) {}
 
 /// Process a terminal result for an accepted matching tag.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn started(mut _state: State, _tag: int, _result: int, _now: int) {}
 
 /// Return the status text and any waiting button.
@@ -36,4 +41,5 @@ pub fn view(_state: State) -> View { View { waiting: "", message: "" } }
 pub fn deadline(_state: State) -> int { -1 }
 
 /// Clear a terminal status once its deadline is reached.
+#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
 pub fn expire(mut _state: State, _now: int) {}
