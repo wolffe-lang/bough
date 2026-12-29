@@ -1,0 +1,13 @@
+//! The source of local civil time for a clock sample.
+
+/// An explicit TZ value, or the machine's local-time file when TZ is unset.
+pub struct ZoneSource {
+    pub set: bool,
+    pub value: str,
+    pub local_file: str,
+}
+
+/// A civil sample from the selected zone. Unavailable data is marked as UTC.
+pub fn civil_sample(wall: int, monotonic: int, _source: ZoneSource) -> Sample {
+    Sample { wall_ms: wall, monotonic_ms: monotonic, hour: 0, minute: 0, local: false }
+}

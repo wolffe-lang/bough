@@ -1,0 +1,59 @@
+use clock
+use std.env
+use std.fs
+
+fn scratch_name(kind: str) -> str {
+    let directory = env.get("TMPDIR") else "target"
+    fs.join(directory, "bough-zone-{env.pid()}-{kind}")
+}
+
+fn fixed_zone() -> List[byte] {
+    // TZif v1: one type, UTC+02:00, no transitions, and the name FIX.
+    var bytes = List[byte]()
+    for n in [84, 90, 105, 102, 0] { (mut bytes).push(n as byte) }
+    for _ in 0..15 { (mut bytes).push(0 as byte) }
+    for _ in 0..16 { (mut bytes).push(0 as byte) }
+    for n in [0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 28, 32, 0, 0, 70, 73, 88, 0] {
+        (mut bytes).push(n as byte)
+    }
+    bytes
+}
+
+fn test_unset_timezone_uses_the_local_time_file() {
+    let path = scratch_name("localtime")
+    var file = fs.create_new(path) else |_| {
+        assert(false)
+        return
+    }
+    let bytes = fixed_zone()
+    var written = true
+    fs.write_chunk(mut file, bytes) else |_| { written = false }
+    fs.close(take file) else |_| { written = false }
+    let local = clock.civil_sample(0, 5, clock.ZoneSource { set: false, value: "UTC0", local_file: path })
+    let override = clock.civil_sample(0, 5, clock.ZoneSource { set: true, value: "UTC0", local_file: path })
+    fs.remove(path) else |_| { written = false }
+    assert(written)
+    assert(local.local && local.hour == 2 && local.minute == 0)
+    assert(override.local && override.hour == 0 && override.minute == 0)
+}
+
+fn test_an_unavailable_local_time_file_displays_explicit_utc() {
+    let missing = scratch_name("absent")
+    assert(!fs.exists(missing))
+    let got = clock.civil_sample(45240000, 8, clock.ZoneSource { set: false, value: "", local_file: missing })
+    var c = clock.new()
+    assert(clock.refresh(mut c, got, true))
+    assert(clock.label(c) == "12:34 UTC")
+}
+
+fn test_summer_time_changes_the_label_of_one_running_clock() {
+    let zone = clock.ZoneSource { set: true, value: "EST5EDT,M3.2.0/2,M11.1.0/2", local_file: "" }
+    // 2025-03-09 06:59 and 07:00 UTC, either side of the change.
+    let before = clock.civil_sample(1741503540000, 100, zone)
+    let after = clock.civil_sample(1741503600000, 60100, zone)
+    var c = clock.new()
+    assert(clock.refresh(mut c, before, true))
+    assert(clock.label(c) == "01:59" && clock.deadline(c) == 60100)
+    assert(clock.refresh(mut c, after, true))
+    assert(clock.label(c) == "03:00" && clock.deadline(c) == 120100)
+}
