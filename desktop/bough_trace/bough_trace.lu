@@ -1,0 +1,68 @@
+//! Opt-in first-light evidence. No timer is installed by the recorder.
+
+use far
+use std.env
+use std.fs
+use std.time
+
+/// The first-light file, or a recorder that writes nothing.
+pub struct Recorder {
+    file: fs.File,
+    active: bool,
+}
+
+/// Open the test runner's new, private trace file if it named one.
+pub fn open() -> Recorder ! {trace_failed} {
+    let path = env.get("CANOPY_FIRST_LIGHT_TRACE") else ""
+    if path == "" then return Recorder { file: fs.File { fd: -1 }, active: false }
+    var once = fs.create_new(path) else return trace_failed
+    fs.write(mut once, "BOUGH_TRACE 1 {env.pid()}\n") else |_| {
+        fs.close(take once) else |_| {}
+        return trace_failed
+    }
+    Recorder { file: once, active: true }
+}
+
+/// Record an observation with wall milliseconds and the host's monotonic nanoseconds.
+pub fn stamp(mut r: Recorder, kind: str, width: int, height: int) -> () ! {trace_failed} {
+    if !r.active then return
+    let wall = time.unix_ms()
+    let mono = time.monotonic_ns()
+    fs.write(mut r.file, "{wall} {mono} {kind} {width} {height}\n") else return trace_failed
+}
+
+/// Why the connection could not provide another event for the witness.
+pub error WaitError = {closed, trace_failed}
+
+/// Wait as the normal connection does. When recording, count each actual blocking wait return once.
+/// The one watched source is the connection (read or pending write); a return with no source is not a protocol wake.
+pub fn next_event(mut c: far.Connection, mut r: Recorder) -> far.Event ! WaitError {
+    if !r.active {
+        let e = far.next_event(mut c) else return closed
+        return e
+    }
+    loop {
+        let e = copy region { far.next(mut c.client) }
+        if e.kind == far.BROKEN || far.code_of(c.client) != 0 then return closed
+        if e.kind != far.NOTHING then return e
+        far.write_ready(mut c)
+        if !far.is_open(c) then return closed
+        region step {
+            var sources = [far.socket(c)]
+            if far.wants_write(c) then (mut sources).push(far.socket_to_write(c))
+            let (ready, _) = os_wait_ready(sources, 0, -1) else return closed
+            stamp(mut r, if ready.len == 0 then "other" else "protocol", 0, 0)?
+        }
+        far.read_ready(mut c)
+    }
+}
+
+/// End the trace only after a normal exit. An incomplete trace cannot pass.
+pub fn close(take r: Recorder, done: bool) -> bool {
+    var trace = r
+    if !trace.active then return true
+    var okay = true
+    if done { stamp(mut trace, "end", 0, 0) else |_| { okay = false } }
+    fs.close(take trace.file) else |_| { okay = false }
+    okay
+}

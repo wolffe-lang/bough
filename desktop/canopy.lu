@@ -1,0 +1,275 @@
+//! member: false
+//!
+//! Canopy's first surface: a passive Bough on the first usable output.
+
+use bough_panel
+use bough_trace
+use far
+use pigment
+use std.list
+use theme
+use timber.letters
+
+struct Output {
+    id: int,
+    width: int,
+    height: int,
+    num: int,
+    den: int,
+}
+
+struct Picture {
+    pool: int,
+    bytes: int,
+    serial: u64,
+    width: int,
+    height: int,
+    num: int,
+    den: int,
+}
+
+struct Bar {
+    outputs: List[Output],
+    on: int,
+    panel: int,
+    surface: int,
+    height: int,
+    limit: int,
+    dark: bool,
+    next: Picture,
+}
+
+fn blank() -> Bar {
+    Bar {
+        outputs: List[Output](),
+        on: 0,
+        panel: 0,
+        surface: 0,
+        height: 0,
+        limit: 0,
+        dark: false,
+        next: Picture { pool: 0, bytes: 0, serial: 0, width: 0, height: 0, num: 1, den: 1 },
+    }
+}
+
+fn note_output(mut bar: Bar, got: far.OutputInfo) {
+    let out = Output { id: got.object, width: got.width, height: got.height, num: got.scale_num, den: got.scale_den }
+    for i in 0..bar.outputs.len {
+        if bar.outputs[i].id == out.id {
+            bar.outputs[i] = out
+            return
+        }
+    }
+    (mut bar.outputs).push(out)
+}
+
+fn forget_output(mut bar: Bar, id: int) {
+    for i in 0..bar.outputs.len {
+        if bar.outputs[i].id == id {
+            let _old = list.remove(mut bar.outputs, i)
+            return
+        }
+    }
+}
+
+fn discard_pool(mut c: far.Connection, mut bar: Bar) -> bool {
+    if bar.next.pool == 0 then return true
+    let p = far.PoolId { id: bar.next.pool }
+    bar.next.pool = 0
+    far.pool_end(mut c.client, p)
+}
+
+fn retire(mut c: far.Connection, mut bar: Bar) -> bool {
+    if !discard_pool(mut c, mut bar) then return false
+    if bar.panel != 0 && !far.panel_end(mut c.client, far.PanelId { id: bar.panel }) then return false
+    if bar.surface != 0 && !far.surface_end(mut c.client, far.SurfaceId { id: bar.surface }) then return false
+    bar.on = 0
+    bar.panel = 0
+    bar.surface = 0
+    bar.height = 0
+    true
+}
+
+fn place_bar(mut c: far.Connection, mut bar: Bar) -> bool {
+    // Take the first usable live output without disturbing it when another arrives.
+    var i: int = 0
+    while i < bar.outputs.len {
+        let out = copy bar.outputs[i]
+        i += 1
+        let p = bough_panel.plan(out.width, out.height, out.num, out.den)
+        if !p.visible then continue
+        if bar.on == out.id && bar.height == p.spot.height then return true
+        let chosen = out.id
+        if !retire(mut c, mut bar) then return false
+        let surface = far.desk_make_surface(mut c.client, far.root_desk(c.client))
+        if surface.id == 0 then return false
+        let panel = far.shell_make_panel(mut c.client, far.root_shell(c.client), surface, far.OutputId { id: chosen })
+        if panel.id == 0 then return false
+        if !far.panel_place(mut c.client, panel, p.spot) then return false
+        if !far.panel_keyboard(mut c.client, panel, p.keyboard) then return false
+        // No pointer actions are wired on the first bar. Its picture does not take presses.
+        if !far.surface_input(mut c.client, surface, false, []) then return false
+        if !far.panel_open(mut c.client, panel) then return false
+        bar.on = chosen
+        bar.panel = panel.id
+        bar.surface = surface.id
+        bar.height = p.spot.height
+        return true
+    }
+    retire(mut c, mut bar)
+}
+
+fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) -> bool {
+    if got.object != bar.surface then return true
+    if got.output.id != bar.on || got.height != bar.height || bar.limit <= 0 then return false
+    let size = bough_panel.pool_bytes(got.width, got.height, bar.limit as u64)
+    if size == 0 || !discard_pool(mut c, mut bar) then return false
+    let p = far.desk_make_pool(mut c.client, far.root_desk(c.client), size)
+    if p.id == 0 then return false
+    bar.next = Picture {
+        pool: p.id,
+        bytes: size,
+        serial: got.serial,
+        width: got.width,
+        height: got.height,
+        num: got.scale_num,
+        den: got.scale_den,
+    }
+    true
+}
+
+fn rgb(word: int) -> pigment.Color {
+    pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
+}
+
+fn paint(p: Picture, dark: bool) -> List[u32] ! {no_memory} {
+    var face = letters.face(p.num, p.den) else return no_memory
+    var image = pigment.bitmap(p.width, p.height, pigment.BGRX) else {
+        letters.end(take face)
+        return no_memory
+    }
+    let palette = theme.usual()
+    let area = pigment.area(image)
+    pigment.fill(mut image, area, pigment.rect(0, 0, p.width, p.height), rgb(theme.colour(palette, dark, theme.STRIP)))
+    let y = p.height - 1
+    pigment.fill(mut image, area, pigment.rect(0, y, p.width, 1), rgb(theme.colour(palette, dark, theme.LINE)))
+    let x = (12 * p.num + p.den / 2) / p.den
+    let high = letters.height(face, 0)
+    if high <= y {
+        let label = letters.fit(face, "Bough", 0, p.width - 2 * x, false).bytes()
+        letters.draw(mut image, area, x, (y - high) / 2, label, 0, label.len, mut face, rgb(theme.colour(palette, dark, theme.TEXT)))
+    }
+    var pixels = List[u32]()
+    for row in 0..p.height {
+        for column in 0..p.width {
+            (mut pixels).push(pigment.pixel(image, column, row) as u32)
+        }
+    }
+    pigment.end_bitmap(take image)
+    letters.end(take face)
+    pixels
+}
+
+fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool {
+    if got.object != bar.next.pool || bar.next.pool == 0 then return true
+    let p = copy bar.next
+    let pixels = paint(p, bar.dark) else |_| return false
+    var file = far.open_memory(got.memory, p.bytes) else |_| return false
+    let image = far.Image { offset: 0, stride: p.width * 4, width: p.width, height: p.height }
+    var okay = true
+    far.write_pixels(mut file, image, pixels, 0, 0, p.width, p.height) else |_| { okay = false }
+    far.close_memory(take file)
+    if !okay then return false
+    let pool = far.PoolId { id: p.pool }
+    let surface = far.SurfaceId { id: bar.surface }
+    if !far.pool_opened(mut c.client, pool) then return false
+    let buf = far.pool_make_buffer(mut c.client, pool, 0, p.width, p.height, p.width * 4, far.FORMAT_BGRX)
+    if buf.id == 0 then return false
+    let whole = far.Rect { x: 0, y: 0, width: p.width, height: p.height }
+    if !far.surface_accept(mut c.client, surface, p.serial) then return false
+    if !far.surface_attach(mut c.client, surface, buf) then return false
+    if !far.surface_damage(mut c.client, surface, [whole]) then return false
+    if !far.surface_commit(mut c.client, surface) then return false
+    // The server keeps the bytes while the committed picture needs them.
+    far.buffer_end(mut c.client, buf) && discard_pool(mut c, mut bar)
+}
+
+fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
+    if e.kind == far.DESK_LIMITS {
+        let got = far.as_desk_limits(e) else |_| return false
+        bar.limit = got.image_bytes
+    } else if e.kind == far.DESK_LOOK {
+        let got = far.as_desk_look(e) else |_| return false
+        bar.dark = got.scheme == far.SCHEME_DARK
+    } else if e.kind == far.OUTPUT_INFO {
+        let got = far.as_output_info(e) else |_| return false
+        note_output(mut bar, got)
+        return place_bar(mut c, mut bar)
+    } else if e.kind == far.OUTPUT_GONE {
+        forget_output(mut bar, e.object)
+        return place_bar(mut c, mut bar)
+    } else if e.kind == far.PANEL_CLOSED && e.object == bar.panel {
+        forget_output(mut bar, bar.on)
+        return place_bar(mut c, mut bar)
+    } else if e.kind == far.SURFACE_CONFIGURE {
+        let got = far.as_surface_configure(e) else |_| return false
+        return want_picture(mut c, mut bar, got)
+    } else if e.kind == far.POOL_READY {
+        let got = far.as_pool_ready(e) else |_| return false
+        return show_picture(mut c, mut bar, got)
+    } else if e.kind == far.POOL_REFUSED && e.object == bar.next.pool {
+        return false
+    } else if e.kind == far.SHELL_SHOW_WANTED {
+        // No transient has been wired yet. Do not keep the compositor waiting for an answer.
+        let got = far.as_shell_show_wanted(e) else |_| return false
+        return far.shell_shown(mut c.client, far.root_shell(c.client), got.serial, far.PanelId { id: 0 })
+    }
+    true
+}
+
+fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
+    if far.root_shell(c.client).id == 0 {
+        print("canopy: the server did not grant the shell group")
+        return 4
+    }
+    var bar = blank()
+    loop {
+        region turn {
+            let e = bough_trace.next_event(mut c, mut r) else |e| match e {
+                trace_failed => { return 6 },
+                closed => { return 0 },
+            }
+            if e.kind == far.SHELL_REPLACED || e.kind == far.LINK_GOODBYE then return 0
+            if e.kind == far.KEYBOARD_ENTER || e.kind == far.KEYBOARD_KEY || e.kind == far.KEYBOARD_TEXT {
+                bough_trace.stamp(mut r, "keyboard", 0, 0) else |_| return 6
+            } else if e.kind != far.BUFFER_RELEASE && e.kind != far.POOL_READY {
+                // This marker disqualifies the interval. It is not another counted wait return.
+                bough_trace.stamp(mut r, "external", 0, 0) else |_| return 6
+            }
+            let drew = e.kind == far.POOL_READY && bar.next.pool != 0 && e.object == bar.next.pool
+            let w = bar.next.width
+            let h = bar.next.height
+            if e.kind == far.LINK_FAULT || !update(mut c, mut bar, e) {
+                print("canopy: could not place or draw the bar")
+                return 5
+            }
+            if drew { bough_trace.stamp(mut r, "commit", w, h) else |_| return 6 }
+        }
+    }
+}
+
+fn main() -> int {
+    var trace = bough_trace.open() else |_| {
+        print("canopy: could not open the first-light trace")
+        return 6
+    }
+    var c = far.connect("canopy", ["core", "shell"]) else |e| {
+        print("canopy: {e}")
+        let _ = bough_trace.close(take trace, false)
+        return 3
+    }
+    let status = listen(mut c, mut trace)
+    far.close(take c)
+    if !bough_trace.close(take trace, status == 0) then return 6
+    status
+}
