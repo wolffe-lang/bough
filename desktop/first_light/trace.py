@@ -6,10 +6,10 @@ import re
 MINUTE_MS = 60_000
 MINUTES = 10
 COUNTERS = {"protocol", "other", "external", "timer"}
-COMMITS = {"commit": "other_commits", "clock-commit": "clock_commits"}
+COMMITS = {"commit": "other_commits", "clock-commit": "clock_commits", "list-commit": "other_commits"}
 
 
-def first_light(lines):
+def first_light(lines, *, owner_reaped=False):
     header = re.fullmatch(r"BOUGH_TRACE 1 ([1-9][0-9]*)", lines[0]) if lines else None
     if not header:
         raise ValueError("invalid Canopy trace header")
@@ -35,7 +35,7 @@ def first_light(lines):
             if not saw_picture and (w, h) != (1024, 32):
                 raise ValueError("the first Bough picture was not 1024x32")
             saw_picture = True
-        elif kind == "clock-commit" and saw_picture and 0 < w < 1024 and 0 < h < 32:
+        elif kind in {"clock-commit", "list-commit"} and saw_picture and 0 < w < 1024 and 0 < h < 32:
             pass
         elif kind in COUNTERS and w == h == 0:
             pass
@@ -44,13 +44,13 @@ def first_light(lines):
         else:
             raise ValueError(f"unknown or invalid trace observation: {kind}")
         records.append((wall, kind))
-    if not saw_picture or not ended:
+    if not saw_picture or not (ended or owner_reaped):
         raise ValueError("the trace lacks a picture or an orderly end")
     return int(header[1]), records
 
 
-def observation(lines, pid, begin):
-    found, records = first_light(lines)
+def observation(lines, pid, begin, *, owner_reaped=False):
+    found, records = first_light(lines, owner_reaped=owner_reaped)
     if found != pid:
         raise ValueError("trace header does not name the sampled Canopy")
     if begin <= 0 or begin % MINUTE_MS:

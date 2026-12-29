@@ -1,0 +1,47 @@
+use bough
+use window_bar
+use window_strip
+
+fn test_inactive_gutters_and_unused_space_do_not_take_pointer_input() {
+    var strip = window_strip.new()
+    window_strip.window(mut strip, 11, true)
+    window_strip.window(mut strip, 12, false)
+    window_strip.watching(mut strip)
+    let l = window_bar.layout(1024, 32, 1, 1, 920, true)
+    let p = window_bar.fit(l, 1, 1, strip) else |_| {
+        assert(false)
+        return
+    }
+    let start = l.box.x + l.gutter
+    let rects = window_bar.input_rects(l, p)
+    assert(rects.len == 1 && rects[0].x == start && rects[0].width == 2 * l.tile)
+    assert(window_bar.hit(l, p, start * 256, 10 * 256).id == 11)
+    assert(window_bar.hit(l, p, (start + l.tile) * 256, 10 * 256).id == 12)
+    assert(window_bar.hit(l, p, (start - 1) * 256, 10 * 256).id == 0)
+    assert(window_bar.hit(l, p, (start + 2 * l.tile) * 256, 10 * 256).id == 0)
+    assert(window_bar.hit(l, p, start * 256, 31 * 256).id == 0)
+}
+
+fn test_visible_elision_preserves_the_first_grapheme_and_ignores_the_tail() {
+    let l = window_bar.Layout {
+        box: bough.Box { x: 0, y: 0, width: 24, height: 31 },
+        gutter: 2,
+        tile: 20,
+        pad: 2,
+    }
+    var strip = window_strip.new()
+    window_strip.window(mut strip, 1, true)
+    window_strip.title(mut strip, 1, "éabcdefghij")
+    window_strip.watching(mut strip)
+    let first = window_bar.fit(l, 1, 1, strip) else |_| {
+        assert(false)
+        return
+    }
+    assert(first.tiles.len == 1 && first.tiles[0].label == "é…")
+    window_strip.title(mut strip, 1, "é0123456789")
+    let after = window_bar.fit(l, 1, 1, strip) else |_| {
+        assert(false)
+        return
+    }
+    assert(window_strip.same_picture(first, after))
+}

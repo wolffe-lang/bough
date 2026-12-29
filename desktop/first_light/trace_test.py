@@ -29,6 +29,19 @@ class TraceRows(unittest.TestCase):
         with self.assertRaises(ValueError):
             trace.first_light(rows[:2] + ["50500 100500 keyboard 0 0"] + rows[2:])
 
+    def test_owner_exit_does_not_excuse_a_short_trace(self):
+        rows = self.rows()[:-1]
+        with self.assertRaisesRegex(ValueError, "orderly end"):
+            trace.first_light(rows)
+        self.assertEqual(len(trace.observation(rows, 42, 60000, owner_reaped=True)), 10)
+        with self.assertRaisesRegex(ValueError, "complete quiet interval"):
+            trace.observation(rows[:-1], 42, 60000, owner_reaped=True)
+
+    def test_a_list_commit_counts_as_nonclock_work(self):
+        rows = self.rows()
+        rows.insert(5, "119999 111199 list-commit 420 31")
+        self.assertEqual(trace.observation(rows, 42, 60000)[0]["other_commits"], 1)
+
     def test_counts_real_wait_returns_in_half_open_minutes(self):
         out = trace.observation(self.rows(), 42, 60000)
         self.assertEqual(len(out), 10)

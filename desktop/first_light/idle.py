@@ -90,18 +90,18 @@ def gather(server, trace_path):
     return host, pid, ident, begin // 1_000_000, samples
 
 
-def judge(capture, lines, judge_path, clock, out):
+def judge(capture, lines, judge_path, clock, out, *, owner_reaped=False):
     host, pid, ident, begin, rss = capture
     reader = module("bough_trace", HERE / "trace.py")
     idle = module("horizon_idle_judge", judge_path)
-    buckets = reader.observation(lines, pid, begin)
+    buckets = reader.observation(lines, pid, begin, owner_reaped=owner_reaped)
     result = idle.assess(clock, rss, buckets)
     if clock:
         extra = module("bough_clock_budget", HERE / "clock_budget.py")
         result = extra.check(result, buckets)
     source = {"host": host, "machine": platform.machine(), "pid": pid, "process_start": ident,
               "start_unix_ms": begin, "rss_source": "VmRSS" if host == "linux" else "ps RSS",
-              "clock": clock, "rss": rss, "buckets": buckets}
+              "clock": clock, "rss": rss, "buckets": buckets, "owner_reaped": owner_reaped}
     out.mkdir(parents=True, exist_ok=True)
     for name, value in (("idle-input.json", source), ("idle-result.json", result)):
         with (out / name).open("x", encoding="utf-8") as file:

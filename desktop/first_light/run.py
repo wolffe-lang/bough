@@ -11,6 +11,9 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
+owned_spec = importlib.util.spec_from_file_location("owned_shutdown", HERE / "owned_shutdown.py")
+owned_shutdown = importlib.util.module_from_spec(owned_spec)
+owned_spec.loader.exec_module(owned_shutdown)
 EXPECTED = [
     "BOUGH first-light panel=1",
     "BOUGH first-light room=1024x737 content=678x447",
@@ -33,16 +36,6 @@ def wait_for_stage(server, log, stage):
             raise ValueError(f"Horizon exited before {stage}: {server.returncode}")
         time.sleep(0.05)
     raise ValueError(f"timed out waiting for {stage}")
-
-
-def wait_for_trace(path):
-    until = time.monotonic() + 8
-    while time.monotonic() < until:
-        lines = read(path)
-        if lines and lines[-1].endswith(" end 0 0"):
-            return lines
-        time.sleep(0.05)
-    raise ValueError("Bough did not finish its trace")
 
 
 def diagnostics(*paths):
@@ -95,6 +88,7 @@ def run(args, work):
         failed = True
         try:
             wait_for_stage(server, stdout, EXPECTED[0])
+            identity = owned_shutdown.capture(trace)
             gate.touch(exist_ok=False)
             capture = None
             if args.idle:
@@ -103,6 +97,8 @@ def run(args, work):
                 sampler = importlib.util.module_from_spec(idle_spec)
                 idle_spec.loader.exec_module(sampler)
                 capture = sampler.gather(server, trace)
+                if (capture[1], capture[2]) != identity:
+                    raise ValueError("Canopy was replaced before the quiet interval")
             if server.wait(timeout=130 if args.idle else 30) != 0:
                 raise ValueError(f"Horizon scenario exited {server.returncode}")
             seen = [line for line in read(stdout) if line.startswith("BOUGH first-light ")]
@@ -111,13 +107,15 @@ def run(args, work):
             spec = importlib.util.spec_from_file_location("bough_trace", HERE / "trace.py")
             reader = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(reader)
-            lines = wait_for_trace(trace)
-            reader.first_light(lines)
+            lines, owner_reaped = owned_shutdown.finish(trace, identity)
+            reader.first_light(lines, owner_reaped=owner_reaped)
+            if owner_reaped:
+                print("PASS first-light.owned-panel-exited")
             if args.idle:
                 args.report.mkdir(parents=True, exist_ok=False)
                 for path in (stdout, stderr, trace):
                     (args.report / path.name).write_bytes(path.read_bytes())
-                sampler.judge(capture, lines, args.judge, args.idle == "on", args.report)
+                sampler.judge(capture, lines, args.judge, args.idle == "on", args.report, owner_reaped=owner_reaped)
             failed = False
         finally:
             try:

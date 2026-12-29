@@ -36,9 +36,12 @@ row transport "$WOLF" test --deny-warnings --native desktop/bough_trace_test.lu
 row trace python3 -I -B desktop/first_light/trace_test.py
 row clock "$WOLF" test --deny-warnings --native desktop/clock_test.lu desktop/clock_tick_test.lu
 row clock-zone "$WOLF" test --deny-warnings --native desktop/clock_zone_test.lu
+row window-strip "$WOLF" test --deny-warnings --native desktop/window_strip_test.lu desktop/window_bar_test.lu
 row clock-budget python3 -I -B desktop/first_light/clock_budget_test.py
 if [ "${1:-}" = --headless ]; then
     work=${BOUGH_HEADLESS_SCRATCH:-${RUNNER_TEMP:-$BOUGH_ROOT/target}}
     python3 -I -B desktop/first_light/run.py --server target/native/horizon-headless \
         --canopy target/native/canopy --ordinary target/native/horizon-steady --scratch "$work"
+    python3 -I -B desktop/first_light/window-list-headless.py target/native/horizon-headless \
+        target/native/canopy target/native/horizon-steady "$work"
 fi
