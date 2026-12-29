@@ -4,9 +4,26 @@ use far
 use launch_action
 
 /// Write one start command with a nonzero tag.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn request(mut _client: far.Client, _unit: str, _tag: int) -> bool { false }
+pub fn request(mut client: far.Client, unit: str, tag: int) -> bool {
+    let control = far.root_control(client)
+    if control.id == 0 || unit == "" || tag < 1 || tag > 4294967295 then return false
+    let steps = far.control_make_steps(mut client, control)
+    if steps.id == 0 then return false
+    let sent = far.steps_start(mut client, steps, unit) && far.control_run(mut client, control, steps, tag)
+    far.steps_end(mut client, steps) && sent
+}
 
 /// Pass a decoded commands outcome to the launch state.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn reply(mut _state: launch_action.State, _event: far.Event, _now: int) -> bool { false }
+pub fn reply(mut state: launch_action.State, event: far.Event, now: int) -> bool {
+    if event.kind == far.CONTROL_RAN {
+        let got = far.as_control_ran(event) else |_| return false
+        launch_action.ran(mut state, got.tag, got.outcome, got.step, now)
+        return true
+    }
+    if event.kind == far.CONTROL_STARTED {
+        let got = far.as_control_started(event) else |_| return false
+        launch_action.started(mut state, got.tag, got.result, now)
+        return true
+    }
+    false
+}

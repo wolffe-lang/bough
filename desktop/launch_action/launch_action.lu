@@ -1,8 +1,21 @@
-//! Interaction state for Bough’s pinned programs.
+//! Interaction state for Bough's pinned programs.
+
+use far
+
+const SENT: int = 1
+const WAITING: int = 2
+const SHOW_FOR_MS: int = 4000
 
 /// One unsettled request and the current pointer gesture.
 pub struct State {
+    held: bool,
+    armed: str,
+    tag: int,
     phase: int,
+    unit: str,
+    label: str,
+    result: int,
+    expires: int,
 }
 
 /// What the launch controls have to show.
@@ -12,34 +25,94 @@ pub struct View {
 }
 
 /// The rest state with no timer.
-pub fn new() -> State { State { phase: 0 } }
+pub fn new() -> State {
+    State { held: false, armed: "", tag: 0, phase: 0, unit: "", label: "", result: 0, expires: -1 }
+}
 
 /// Arm a primary press on a visible unit, if possible.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn press(mut _state: State, _unit: str) {}
+pub fn press(mut state: State, unit: str) {
+    if state.held then return
+    state.held = true
+    state.armed = if state.tag == 0 then copy unit else ""
+}
 
 /// Cancel an armed gesture when it leaves its button.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn motion(mut _state: State, _unit: str) {}
+pub fn motion(mut state: State, unit: str) {
+    if state.armed != unit { state.armed = "" }
+}
+
+/// Forget a gesture when the pointer or the surface goes away.
+pub fn cancel(mut state: State) {
+    state.held = false
+    state.armed = ""
+}
 
 /// Return the unit of one eligible complete click and reserve its tag.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn release(mut _state: State, _unit: str, _label: str, _tag: int) -> str { "" }
+pub fn release(mut state: State, unit: str, label: str, tag: int) -> str {
+    let fire = state.held && unit != "" && state.armed == unit && tag > 0
+    cancel(mut state)
+    if !fire then return ""
+    state.unit = copy unit
+    state.label = copy label
+    state.phase = SENT
+    state.tag = tag
+    state.expires = -1
+    copy unit
+}
+
+fn finish(mut state: State, result: int, now: int) {
+    state.tag = 0
+    state.phase = 0
+    state.result = result
+    state.expires = if result == far.START_RESULT_STARTED then -1 else now + SHOW_FOR_MS
+}
 
 /// Process acceptance or rejection for the outstanding tag.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn ran(mut _state: State, _tag: int, _outcome: int, _step: int, _now: int) {}
+pub fn ran(mut state: State, tag: int, outcome: int, step: int, now: int) {
+    if state.phase != SENT || state.tag != tag then return
+    if outcome == far.OUTCOME_DONE && step == 0 {
+        state.phase = WAITING
+        return
+    }
+    let result = if step != 1 {
+        far.START_RESULT_UNAVAILABLE
+    } else if outcome == far.OUTCOME_GONE {
+        far.START_RESULT_GONE
+    } else if outcome == far.OUTCOME_SUPERSEDED || outcome == far.OUTCOME_TOO_MANY || outcome == far.OUTCOME_NOT_PERMITTED {
+        far.START_RESULT_REFUSED
+    } else {
+        far.START_RESULT_UNAVAILABLE
+    }
+    finish(mut state, result, now)
+}
+
+/// Whether a tagged completion would settle the outstanding accepted request.
+pub fn accepts(state: State, tag: int) -> bool { state.phase == WAITING && state.tag == tag }
 
 /// Process a terminal result for an accepted matching tag.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn started(mut _state: State, _tag: int, _result: int, _now: int) {}
+pub fn started(mut state: State, tag: int, result: int, now: int) {
+    if !accepts(state, tag) then return
+    finish(mut state, result, now)
+}
 
 /// Return the status text and any waiting button.
-pub fn view(_state: State) -> View { View { waiting: "", message: "" } }
+pub fn view(state: State) -> View {
+    let label = state.label
+    if state.phase == WAITING {
+        return View { waiting: copy state.unit, message: "Starting {label}..." }
+    }
+    if state.expires < 0 then return View { waiting: "", message: "" }
+    var message = "{label}: start not confirmed"
+    if state.result == far.START_RESULT_GONE { message = "{label} is no longer offered" }
+    if state.result == far.START_RESULT_REFUSED { message = "{label}: start refused" }
+    if state.result == far.START_RESULT_FAILED { message = "{label} could not start" }
+    View { waiting: "", message: message }
+}
 
 /// The expiry of a terminal status, or -1 without one.
-pub fn deadline(_state: State) -> int { -1 }
+pub fn deadline(state: State) -> int { state.expires }
 
 /// Clear a terminal status once its deadline is reached.
-#[allow(w1002)] // The red implementation deliberately does not mutate its argument.
-pub fn expire(mut _state: State, _now: int) {}
+pub fn expire(mut state: State, now: int) {
+    if state.expires >= 0 && now >= state.expires { state.expires = -1 }
+}
