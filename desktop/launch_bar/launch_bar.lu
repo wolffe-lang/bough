@@ -73,9 +73,6 @@ pub fn button(l: Layout, x_fixed: int, y_fixed: int) -> Pin {
     Pin { unit: "", label: "", picture: 0 }
 }
 
-/// Hit the drawn button at a fixed-point surface coordinate, or return an empty unit.
-pub fn hit(l: Layout, x_fixed: int, y_fixed: int) -> str { button(l, x_fixed, y_fixed).unit }
-
 /// Add hit rectangles for the visible buttons; gaps and the message are passive.
 pub fn input_rects(l: Layout) -> List[far.Rect] {
     var out = List[far.Rect]()

@@ -29,12 +29,12 @@ fn cases(scale: int, a: List[int], b: List[int]) {
         let title_pending = window_bar.layout_from(w, h, scale, 1, clock_x, pending.strip_x, true)
         assert(window_strip.plan(windows, window_bar.room(title_rest), title_rest.tile).tiles.len == a[i])
         assert(window_strip.plan(windows, window_bar.room(title_pending), title_pending.tile).tiles.len == b[i])
-        assert(launch_bar.hit(pending, 96 * scale * 256, 16 * scale * 256) == "hollow")
-        assert(launch_bar.hit(pending, (184 * scale * 256) - 1, 16 * scale * 256) == "hollow")
-        assert(launch_bar.hit(pending, 184 * scale * 256, 16 * scale * 256) == "")
-        assert(launch_bar.hit(pending, 190 * scale * 256, 16 * scale * 256) == "glade")
-        assert(launch_bar.hit(pending, 300 * scale * 256, 16 * scale * 256) == "")
-        assert(launch_bar.hit(pending, clock_x * 256, 16 * scale * 256) == "")
+        assert(launch_bar.button(pending, 96 * scale * 256, 16 * scale * 256).unit == "hollow")
+        assert(launch_bar.button(pending, (184 * scale * 256) - 1, 16 * scale * 256).unit == "hollow")
+        assert(launch_bar.button(pending, 184 * scale * 256, 16 * scale * 256).unit == "")
+        assert(launch_bar.button(pending, 190 * scale * 256, 16 * scale * 256).unit == "glade")
+        assert(launch_bar.button(pending, 300 * scale * 256, 16 * scale * 256).unit == "")
+        assert(launch_bar.button(pending, clock_x * 256, 16 * scale * 256).unit == "")
     }
 }
 
@@ -45,6 +45,6 @@ fn test_many_windows_yield_to_launch_buttons_status_and_clock() {
 
 fn test_bar_placement_does_not_ask_to_take_keyboard_focus() {
     let l = launch_bar.layout(1280, 32, 1, 1, 1196, pins(), false)
-    assert(launch_bar.hit(l, 128 * 256, 16 * 256) == "hollow")
+    assert(launch_bar.button(l, 128 * 256, 16 * 256).unit == "hollow")
     assert(bough_panel.plan(1280, 800, 1, 1).keyboard == far.KEYBOARD_USE_NEVER)
 }
