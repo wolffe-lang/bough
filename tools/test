@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+BOUGH_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export BOUGH_ROOT
+cd "$BOUGH_ROOT"
+. tools/toolchain.sh
+case "${1:-}" in
+    ""|--headless) ;;
+    *) printf '%s\n' 'usage: tools/test [--headless]' >&2; exit 2 ;;
+esac
+mkdir -p target
+row_log=$(mktemp "$BOUGH_ROOT/target/row.XXXXXX")
+trap 'rm -f "$row_log"' EXIT
+
+row() {
+    suite=$1
+    shift
+    if ! "$@" > "$row_log" 2>&1; then
+        cat "$row_log"
+        printf 'FAIL %s\n' "$suite"
+        exit 1
+    fi
+    cat "$row_log"
+    awk -v suite="$suite" '
+        /^test .*::test_.* \.\.\. ok$/ {
+            split($2, names, "::"); print "PASS " suite "." names[2]; seen++
+        }
+        /^test_[a-zA-Z0-9_]+ .* \.\.\. ok$/ {print "PASS " suite "." $1; seen++}
+        END {if (!seen) exit 1}
+    ' "$row_log" || { printf 'FAIL %s: no named rows ran\n' "$suite"; exit 1; }
+}
+
+row geometry "$WOLF" test --deny-warnings --native desktop/bough_test.lu
+row placement "$WOLF" test --deny-warnings --native desktop/bough_panel_test.lu
+row transport "$WOLF" test --deny-warnings --native desktop/bough_trace_test.lu
+row trace python3 -I -B desktop/first_light/trace_test.py
+if [ "${1:-}" = --headless ]; then
+    work=${BOUGH_HEADLESS_SCRATCH:-${RUNNER_TEMP:-$BOUGH_ROOT/target}}
+    python3 -I -B desktop/first_light/run.py --server target/native/horizon-headless \
+        --canopy target/native/canopy --ordinary target/native/horizon-steady --scratch "$work"
+fi

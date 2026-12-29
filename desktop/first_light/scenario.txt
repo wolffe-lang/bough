@@ -1,0 +1,14 @@
+limit 15000
+wait shell 1
+wait panels 1
+say BOUGH first-light panel=1
+wait windows 1
+wait app org.example.echo
+wait size 678 447
+say BOUGH first-light room=1024x737 content=678x447
+screen 10 8
+click left
+type boughkeys
+wait title boughkeys
+say BOUGH first-light keyboard=ordinary
+wait shell 1

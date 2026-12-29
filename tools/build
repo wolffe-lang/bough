@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+BOUGH_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export BOUGH_ROOT
+cd "$BOUGH_ROOT"
+. tools/toolchain.sh
+case "${1:-}" in
+    ""|--witness) ;;
+    *) printf '%s\n' 'usage: tools/build [--witness]' >&2; exit 2 ;;
+esac
+mkdir -p target/native
+"$WOLF" build --deny-warnings desktop/canopy.lu -o target/native/canopy
+printf '%s\n' 'PASS build.canopy'
+if [ "${1:-}" = --witness ]; then
+    "$WOLF" build --deny-warnings "$HORIZON_ROOT/server/headless.lu" -o target/native/horizon-headless
+    "$WOLF" build --deny-warnings "$HORIZON_ROOT/server/steady.lu" -o target/native/horizon-steady
+    printf '%s\n' 'PASS build.witness-programs'
+fi
