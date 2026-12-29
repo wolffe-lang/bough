@@ -1,6 +1,7 @@
 //! Geometry and drawing for Bough's pinned programs.
 
 use bough
+use far
 use pigment
 use theme
 use timber.letters
@@ -59,8 +60,38 @@ pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin],
     Layout { tiles: tiles, status: status, strip_x: strip_x }
 }
 
+/// Hit the drawn button at a fixed-point surface coordinate, or return an empty pin.
+pub fn button(l: Layout, x_fixed: int, y_fixed: int) -> Pin {
+    if x_fixed >= 0 && y_fixed >= 0 {
+        let x = x_fixed / 256
+        let y = y_fixed / 256
+        for tile in l.tiles {
+            let r = tile.box
+            if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height then return copy tile.pin
+        }
+    }
+    Pin { unit: "", label: "", picture: 0 }
+}
+
 /// Hit the drawn button at a fixed-point surface coordinate, or return an empty unit.
-pub fn hit(_l: Layout, _x_fixed: int, _y_fixed: int) -> str { "" }
+pub fn hit(l: Layout, x_fixed: int, y_fixed: int) -> str { button(l, x_fixed, y_fixed).unit }
+
+/// Add hit rectangles for the visible buttons; gaps and the message are passive.
+pub fn input_rects(l: Layout) -> List[far.Rect] {
+    var out = List[far.Rect]()
+    for tile in l.tiles {
+        let r = tile.box
+        (mut out).push(far.Rect { x: r.x, y: r.y, width: r.width, height: r.height })
+    }
+    out
+}
+
+/// The portion of a bar that the controls can repaint, excluding label, rule and clock.
+pub fn lane(w: int, h: int, num: int, den: int, clock_x: int) -> bough.Box {
+    let start = px(96, num, den)
+    let right = (if clock_x > 0 then clock_x else w) - px(12, num, den)
+    bough.Box { x: start, y: 0, width: if right > start then right - start else 0, height: h - 1 }
+}
 
 fn rgb(palette: theme.Theme, dark: bool, role: int) -> pigment.Color {
     let word = theme.colour(palette, dark, role)
@@ -108,6 +139,11 @@ fn icon(mut image: pigment.Bitmap, picture: int, left: int, top: int, num: int, 
 
 /// Draw the planned pins and non-interactive message into the bar's frame.
 pub fn draw(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: int, den: int, dark: bool, waiting: str, message: str) {
+    draw_at(mut image, mut face, l, num, den, dark, waiting, message, 0)
+}
+
+/// Paint the same controls into a partial buffer whose left edge is `origin`.
+pub fn draw_at(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: int, den: int, dark: bool, waiting: str, message: str, origin: int) {
     let palette = theme.usual()
     let line = rgb(palette, dark, theme.LINE)
     let fill = rgb(palette, dark, theme.STRIP)
@@ -117,7 +153,8 @@ pub fn draw(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: i
     if border < 1 { border = 1 }
     let glyph_h = letters.height(face, 0)
     for tile in l.tiles {
-        let r = copy tile.box
+        var r = copy tile.box
+        r.x -= origin
         let pending = tile.pin.unit == waiting
         let mark = if pending then copy ink else copy line
         rect(mut image, r.x, r.y, r.width, r.height, mark)
@@ -140,7 +177,8 @@ pub fn draw(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: i
             }
         }
     }
-    let r = copy l.status
+    var r = copy l.status
+    r.x -= origin
     let inset = px(8, num, den)
     if r.width > 2 * inset && r.height >= glyph_h {
         text(mut image, mut face, r.x + inset, r.y + (r.height - glyph_h) / 2, r.width - 2 * inset, message, quiet)

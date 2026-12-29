@@ -1,8 +1,45 @@
-//! Match Bough's pinned descriptions to the authoritative display snapshot.
+//! Match Bough's pinned descriptions to the session display snapshot.
 
 use catalogue
 use launch_bar
+use std.fs
+
+/// Where the image installs its package descriptors.
+pub const INSTALLED: str = "/usr/share/aurora/apps"
+
+fn pins() -> List[launch_bar.Pin] {
+    [
+        launch_bar.Pin { unit: "hollow", label: "Hollow", picture: launch_bar.TERMINAL },
+        launch_bar.Pin { unit: "glade", label: "Glade", picture: launch_bar.FOLDER },
+    ]
+}
 
 /// The local pin descriptions for valid snapshot entries with commands.
-#[allow(w0314)] // The snapshot-to-pins seam gets its reading path with the implementation.
-pub fn offered(_snapshot: catalogue.Catalogue, _commands: bool) -> List[launch_bar.Pin] { [] }
+pub fn offered(snapshot: catalogue.Catalogue, commands: bool) -> List[launch_bar.Pin] {
+    var ready = List[launch_bar.Pin]()
+    if !commands then return ready
+    for pin in pins() {
+        for app in snapshot.apps {
+            if app.unit == pin.unit {
+                (mut ready).push(copy pin)
+                break
+            }
+        }
+    }
+    ready
+}
+
+/// Read one snapshot of regular descriptors; no directory is watched or polled.
+pub fn load(dir: str) -> catalogue.Catalogue {
+    var sources = List[catalogue.Source]()
+    let files = fs.read_dir(dir) else List[str]()
+    for file in files {
+        if !file.ends_with(".aurora-app") then continue
+        let path = fs.join(dir, file)
+        let info = fs.lstat(path) else |_| continue
+        if info.kind != 0 then continue
+        let text = fs.read_text(path) else |_| continue
+        (mut sources).push(catalogue.Source { file: copy file, text: text })
+    }
+    catalogue.collect(sources)
+}
