@@ -55,7 +55,8 @@ pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin],
     let status = if message && room > 0 {
         bough.Box { x: x, y: y, width: if room < wanted then room else wanted, height: high }
     } else { empty }
-    Layout { tiles: tiles, status: status, strip_x: x + status.width }
+    let strip_x = x + status.width
+    Layout { tiles: tiles, status: status, strip_x: strip_x }
 }
 
 /// Hit the drawn button at a fixed-point surface coordinate, or return an empty unit.
@@ -118,7 +119,7 @@ pub fn draw(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: i
     for tile in l.tiles {
         let r = copy tile.box
         let pending = tile.pin.unit == waiting
-        let mark = if pending then ink else line
+        let mark = if pending then copy ink else copy line
         rect(mut image, r.x, r.y, r.width, r.height, mark)
         rect(mut image, r.x + border, r.y + border, r.width - 2 * border, r.height - 2 * border, fill)
         let inset = px(7, num, den)
