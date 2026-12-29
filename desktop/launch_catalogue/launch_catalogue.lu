@@ -3,4 +3,5 @@
 use catalogue
 use launch_bar
 
+/// The local pin descriptions for valid snapshot entries with commands.
 pub fn offered(_snapshot: catalogue.Catalogue, _commands: bool) -> List[launch_bar.Pin] { [] }

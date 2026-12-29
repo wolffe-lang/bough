@@ -1,28 +1,39 @@
 //! Interaction state for Bough’s pinned programs.
 
+/// One unsettled request and the current pointer gesture.
 pub struct State {
     phase: int,
 }
 
+/// What the launch controls have to show.
 pub struct View {
     pub waiting: str,
     pub message: str,
 }
 
+/// The rest state with no timer.
 pub fn new() -> State { State { phase: 0 } }
 
+/// Arm a primary press on a visible unit, if possible.
 pub fn press(mut _state: State, _unit: str) {}
 
+/// Cancel an armed gesture when it leaves its button.
 pub fn motion(mut _state: State, _unit: str) {}
 
+/// Return the unit of one eligible complete click and reserve its tag.
 pub fn release(mut _state: State, _unit: str, _label: str, _tag: int) -> str { "" }
 
+/// Process acceptance or rejection for the outstanding tag.
 pub fn ran(mut _state: State, _tag: int, _outcome: int, _step: int, _now: int) {}
 
+/// Process a terminal result for an accepted matching tag.
 pub fn started(mut _state: State, _tag: int, _result: int, _now: int) {}
 
+/// Return the status text and any waiting button.
 pub fn view(_state: State) -> View { View { waiting: "", message: "" } }
 
+/// The expiry of a terminal status, or -1 without one.
 pub fn deadline(_state: State) -> int { -1 }
 
+/// Clear a terminal status once its deadline is reached.
 pub fn expire(mut _state: State, _now: int) {}

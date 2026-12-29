@@ -5,7 +5,9 @@ use pigment
 use theme
 use timber.letters
 
+/// Terminal bezel with a prompt.
 pub const TERMINAL: int = 1
+/// Tabbed folder.
 pub const FOLDER: int = 2
 
 /// A pinned programme's catalogue selector and local presentation.
@@ -15,11 +17,13 @@ pub struct Pin {
     pub picture: int,
 }
 
+/// One fully visible pin and its button bounds.
 pub struct Tile {
     pub pin: Pin,
     pub box: bough.Box,
 }
 
+/// The visible pins, non-interactive status slot, and following window strip origin.
 pub struct Layout {
     pub tiles: List[Tile],
     pub status: bough.Box,
@@ -54,6 +58,7 @@ pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin],
     Layout { tiles: tiles, status: status, strip_x: x + status.width }
 }
 
+/// Hit the drawn button at a fixed-point surface coordinate, or return an empty unit.
 pub fn hit(_l: Layout, _x_fixed: int, _y_fixed: int) -> str { "" }
 
 fn rgb(palette: theme.Theme, dark: bool, role: int) -> pigment.Color {
