@@ -1,0 +1,39 @@
+use bough_trace
+use far
+use std.fs
+use std.net
+
+fn buffered() -> far.Connection {
+    var c = far.open("trace-row", [])
+    // link.synced, sequence 1, token 7. Only the bytes of this event are used;
+    // no socket or trace file is opened and no wait is needed.
+    var bytes = List[byte]()
+    for n in [24, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0] {
+        (mut bytes).push(n as byte)
+    }
+    far.feed(mut c, bytes)
+    far.Connection {
+        client: c,
+        line: net.Socket { fd: -1 },
+        file: fs.File { fd: -1 },
+        handed: false,
+        reading: false,
+        writing: false,
+    }
+}
+
+fn saw_synced(active: bool) -> bool {
+    var c = buffered()
+    var trace = bough_trace.Recorder { file: fs.File { fd: -1 }, active: active }
+    let event = bough_trace.next_event(mut c, mut trace) else |_| return false
+    let got = far.as_link_synced(event) else |_| return false
+    got.token == (7 as u64)
+}
+
+fn test_buffered_event_is_returned_with_tracing_off() {
+    assert(saw_synced(false))
+}
+
+fn test_buffered_event_is_returned_with_tracing_on() {
+    assert(saw_synced(true))
+}
