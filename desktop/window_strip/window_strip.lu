@@ -1,8 +1,22 @@
-//! Window strip state and the visible plan. The test-first version is inert.
+//! Reconcile window facts into a stable strip and project only its visible tiles.
+
+use std.list
+use std.unicode
+
+struct Entry {
+    id: u64,
+    known: bool,
+    shown: bool,
+    title: str,
+}
 
 /// The state of one shell subscription.
 pub struct Strip {
     ready: bool,
+    entries: List[Entry],
+    focus: u64,
+    pressed: u64,
+    first: int,
 }
 
 /// A visible window entry, keyed by its server ID.
@@ -22,66 +36,188 @@ pub struct Plan {
 
 /// Start with no visible snapshot or pressed tile.
 pub fn new() -> Strip {
-    Strip { ready: false }
+    Strip { ready: false, entries: List[Entry](), focus: 0, pressed: 0, first: 0 }
+}
+
+fn where_id(strip: Strip, id: u64) -> int {
+    for at in 0..strip.entries.len {
+        if strip.entries[at].id == id then return at
+    }
+    -1
 }
 
 /// Record a window's stable identity and whether the server shows it.
-pub fn window(mut strip: Strip, _id: u64, _shown: bool) {
-    strip.ready = false
+pub fn window(mut strip: Strip, id: u64, shown: bool) {
+    if id == 0 then return
+    let at = where_id(strip, id)
+    if at < 0 {
+        (mut strip.entries).push(Entry { id: id, known: true, shown: shown, title: "" })
+    } else {
+        strip.entries[at].known = true
+        strip.entries[at].shown = shown
+    }
 }
 
 /// Record the title supplied for an ID.
-pub fn title(mut strip: Strip, _id: u64, _text: str) {
-    strip.ready = false
+pub fn title(mut strip: Strip, id: u64, text: str) {
+    if id == 0 then return
+    let at = where_id(strip, id)
+    if at < 0 {
+        (mut strip.
+            entries).push(copy Entry { id: id, known: false, shown: false, title: copy text })
+    } else if strip.entries[at].title != text {
+        strip.entries[at] = copy Entry {
+            id: id,
+            known: strip.entries[at].known,
+            shown: strip.entries[at].shown,
+            title: copy text,
+        }
+    }
 }
 
 /// Record the ordinary keyboard owner, or zero when there is none.
-pub fn focused(mut strip: Strip, _id: u64) {
-    strip.ready = false
+pub fn focused(mut strip: Strip, id: u64) {
+    strip.focus = id
 }
 
 /// Remove an ID that will no longer resolve on this connection.
-pub fn closed(mut strip: Strip, _id: u64) {
-    strip.ready = false
+pub fn closed(mut strip: Strip, id: u64) {
+    if strip.pressed == id { strip.pressed = 0 }
+    if strip.focus == id { strip.focus = 0 }
+    let at = where_id(strip, id)
+    if at < 0 then return
+    var earlier = 0
+    for i in 0..at { if strip.entries[i].known { earlier += 1 } }
+    if strip.entries[at].known && earlier < strip.first { strip.first -= 1 }
+    let _ = list.remove(mut strip.entries, at)
 }
 
 /// Publish the initial snapshot when the server's fence arrives.
 pub fn watching(mut strip: Strip) {
-    strip.ready = false
+    strip.ready = true
 }
 
 /// Discard the subscription and any pressed target when the connection ends.
 pub fn lost(mut strip: Strip) {
     strip.ready = false
+    (mut strip.entries).reset()
+    strip.focus = 0
+    strip.pressed = 0
+    strip.first = 0
+}
+
+fn count(strip: Strip) -> int {
+    var n = 0
+    for e in strip.entries { if e.known { n += 1 } }
+    n
+}
+
+fn max_first(total: int, capacity: int) -> int {
+    if total > capacity then total - capacity else 0
 }
 
 /// Move the viewport by tiles within the available width.
-pub fn scroll(mut strip: Strip, _room: int, _tile: int, _delta: int) {
-    strip.ready = false
+pub fn scroll(mut strip: Strip, room: int, tile: int, delta: int) {
+    strip.pressed = 0
+    if !strip.ready || tile <= 0 || room < tile then return
+    let last = max_first(count(strip), room / tile)
+    let first = if strip.first > last then last else strip.first
+    strip.first = if delta < 0 - first {
+        0
+    } else if delta > last - first {
+        last
+    } else {
+        first + delta
+    }
+}
+
+fn live(strip: Strip, id: u64) -> bool {
+    if !strip.ready || id == 0 then return false
+    let at = where_id(strip, id)
+    at >= 0 && strip.entries[at].known
 }
 
 /// Save a primary press by window ID rather than by tile position.
-pub fn press(mut strip: Strip, _id: u64) {
-    strip.ready = false
+pub fn press(mut strip: Strip, id: u64) {
+    strip.pressed = if live(strip, id) then id else 0
 }
 
 /// Return one ID to activate, or zero for a stale or mismatched press.
-pub fn release(mut strip: Strip, _id: u64) -> u64 {
-    strip.ready = false
-    0
+pub fn release(mut strip: Strip, id: u64) -> u64 {
+    let saved = strip.pressed
+    strip.pressed = 0
+    if saved == id && live(strip, id) then id else 0
 }
 
 /// Project the visible tiles at the given room and tile widths.
-pub fn plan(_strip: Strip, _room: int, _tile: int) -> Plan {
-    Plan { tiles: List[Tile](), earlier: false, later: false }
+pub fn plan(strip: Strip, room: int, tile: int) -> Plan {
+    var result = Plan { tiles: List[Tile](), earlier: false, later: false }
+    if !strip.ready || tile <= 0 || room < tile then return result
+    let capacity = room / tile
+    let total = count(strip)
+    let last = max_first(total, capacity)
+    let first = if strip.first > last then last else strip.first
+    result.earlier = first > 0
+    result.later = first < last
+    var at = 0
+    for e in strip.entries {
+        if !e.known then continue
+        if at >= first {
+            (mut result.tiles).push(Tile {
+                id: e.id,
+                label: label(e.title),
+                shown: e.shown,
+                focused: e.id == strip.focus,
+            })
+            if result.tiles.len == capacity then break
+        }
+        at += 1
+    }
+    result
 }
 
 /// Whether the two plans require the same visible pixels.
-pub fn same_picture(_before: Plan, _after: Plan) -> bool {
+pub fn same_picture(before: Plan, after: Plan) -> bool {
+    if before.earlier != after.earlier || before.later != after.later || before.tiles.len != after.tiles.len then return false
+    for at in 0..before.tiles.len {
+        if before.tiles[at].label != after.tiles[at].label || before.tiles[at].shown != after.tiles[at].shown || before.tiles[at].focused != after.tiles[at].focused then return false
+    }
     true
+}
+
+fn space(n: int) -> bool {
+    n == 9 || n == 10 || n == 13 || n == 0x2028 || n == 0x2029
+}
+
+fn control(n: int) -> bool {
+    n < 32 ||
+        n >= 127 && n <= 159 ||
+        n == 0x061c ||
+        n == 0x200e ||
+        n == 0x200f ||
+        n >= 0x202a && n <= 0x202e ||
+        n >= 0x2066 && n <= 0x2069
 }
 
 /// Convert a title into a one-line label without changing its script.
 pub fn label(text: str) -> str {
-    copy text
+    var out = ""
+    var at = 0
+    var run = 0
+    var ink = false
+    for c in text.chars() {
+        let code = unicode.code(c)
+        let size = unicode.utf8_len(c)
+        if space(code) || control(code) {
+            out += text[run..at]
+            out += if space(code) then " " else "□"
+            run = at + size
+        } else if code != 32 && code != 160 {
+            ink = true
+        }
+        at += size
+    }
+    if !ink then return "Untitled"
+    if run == 0 then return copy text
+    out + text[run..at]
 }
