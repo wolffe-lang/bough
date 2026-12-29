@@ -1,0 +1,76 @@
+use clock
+
+const MINUTE: int = 60000
+
+fn sample(wall: int, mono: int, hour: int, minute: int, local: bool) -> clock.Sample {
+    clock.Sample { wall_ms: wall, monotonic_ms: mono, hour: hour, minute: minute, local: local }
+}
+
+fn test_an_inactive_clock_has_no_wait_or_visible_label() {
+    var c = clock.new()
+    assert(clock.deadline(c) == -1)
+    assert(!clock.refresh(mut c, sample(17500, 100, 0, 0, true), false))
+    assert(clock.deadline(c) == -1 && clock.label(c) == "")
+    assert(clock.refresh(mut c, sample(19500, 2100, 0, 0, true), true))
+    assert(clock.label(c) == "00:00" && clock.deadline(c) == 42600)
+    assert(clock.refresh(mut c, sample(20000, 2600, 0, 0, true), false))
+    assert(clock.deadline(c) == -1 && clock.label(c) == "")
+}
+
+fn test_first_picture_and_exact_boundary_use_a_strictly_future_wait() {
+    var c = clock.new()
+    assert(clock.refresh(mut c, sample(82500, 1000, 9, 4, true), true))
+    assert(clock.label(c) == "09:04" && clock.deadline(c) == 38500)
+    // An intervening protocol event neither changes the text nor moves the deadline.
+    assert(!clock.refresh(mut c, sample(90000, 8500, 9, 4, true), true))
+    assert(clock.deadline(c) == 38500)
+    assert(!clock.refresh(mut c, sample(119999, 38499, 9, 4, true), true))
+    assert(clock.deadline(c) == 38500)
+    assert(clock.refresh(mut c, sample(120000, 38500, 9, 5, true), true))
+    assert(clock.label(c) == "09:05" && clock.deadline(c) == 98500)
+    assert(!clock.refresh(mut c, sample(120000, 38500, 9, 5, true), true))
+}
+
+fn test_ten_steady_minute_deadlines_are_exactly_one_apart() {
+    var c = clock.new()
+    assert(clock.refresh(mut c, sample(0, 500, 0, 0, true), true))
+    for minute in 1..11 {
+        let wake = clock.deadline(c)
+        assert(wake == minute * MINUTE + 500)
+        assert(clock.refresh(mut c, sample(minute * MINUTE, wake, 0, minute, true), true))
+        assert(!clock.refresh(mut c, sample(minute * MINUTE, wake, 0, minute, true), true))
+        assert(clock.deadline(c) == wake + MINUTE)
+    }
+}
+
+fn test_late_and_adjusted_time_draw_once_without_catching_up() {
+    var c = clock.new()
+    assert(clock.refresh(mut c, sample(120000, 200, 12, 2, true), true))
+    assert(clock.refresh(mut c, sample(545000, 425200, 12, 9, true), true))
+    assert(clock.label(c) == "12:09" && clock.deadline(c) == 480200)
+    // A backward correction can change the display, but the next wait is at most a minute.
+    assert(clock.refresh(mut c, sample(119999, 426000, 12, 1, true), true))
+    assert(clock.label(c) == "12:01" && clock.deadline(c) == 426001)
+    assert(clock.refresh(mut c, sample(880000, 426100, 12, 14, true), true))
+    assert(clock.label(c) == "12:14" && clock.deadline(c) == 446100)
+}
+
+fn test_utc_fallback_is_explicit_and_midnight_is_zero_padded() {
+    var c = clock.new()
+    assert(clock.refresh(mut c, sample(0, 0, 23, 59, true), true))
+    assert(clock.label(c) == "23:59")
+    assert(clock.refresh(mut c, sample(MINUTE, MINUTE, 0, 0, false), true))
+    assert(clock.label(c) == "00:00 UTC")
+    assert(clock.refresh(mut c, sample(MINUTE, MINUTE, 0, 0, true), true))
+    assert(clock.label(c) == "00:00")
+}
+
+fn test_damage_box_leaves_the_separator_and_nonclock_pixels_out() {
+    let r = clock.box(1024, 32, 1, 1, 48, 18)
+    assert(r.x == 964 && r.y >= 0 && r.y + r.height < 32)
+    assert(r.width == 48 && r.height == 18)
+    let scaled = clock.box(2560, 48, 3, 2, 72, 27)
+    assert(scaled.x == 2470 && scaled.width == 72 && scaled.y + scaled.height < 48)
+    let tiny = clock.box(30, 32, 1, 1, 48, 18)
+    assert(tiny.width == 0 && tiny.height == 0)
+}
