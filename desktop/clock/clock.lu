@@ -32,13 +32,36 @@ pub fn label(c: Clock) -> str {
     copy c.text
 }
 
+const MINUTE_MS: int = 60000
+const INSET: int = 12
+
+fn two(n: int) -> str {
+    if n < 10 then "0{n}" else "{n}"
+}
+
 /// Update the visible label and next deadline; true if the label changed.
-pub fn refresh(mut c: Clock, _now: Sample, _active: bool) -> bool {
-    c.due = -1
-    false
+pub fn refresh(mut c: Clock, now: Sample, active: bool) -> bool {
+    if !active {
+        let changed = c.text != ""
+        c.text = ""
+        c.due = -1
+        return changed
+    }
+    let part = (now.wall_ms % MINUTE_MS + MINUTE_MS) % MINUTE_MS
+    c.due = now.monotonic_ms + MINUTE_MS - part
+    let h = two(now.hour)
+    let m = two(now.minute)
+    let value = if now.local then "{h}:{m}" else "{h}:{m} UTC"
+    if c.text == value then return false
+    c.text = copy value
+    true
 }
 
 /// A rectangle for the widest clock label, or an empty rectangle if it cannot fit.
-pub fn box(_width: int, _height: int, _num: int, _den: int, _ink_w: int, _ink_h: int) -> bough.Box {
-    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+pub fn box(width: int, height: int, num: int, den: int, ink_w: int, ink_h: int) -> bough.Box {
+    let empty = bough.Box { x: 0, y: 0, width: 0, height: 0 }
+    if num <= 0 || den <= 0 || ink_w <= 0 || ink_h <= 0 || height <= ink_h then return empty
+    let pad = (INSET * num + den / 2) / den
+    if width < ink_w + 2 * pad then return empty
+    bough.Box { x: width - pad - ink_w, y: (height - 1 - ink_h) / 2, width: ink_w, height: ink_h }
 }
