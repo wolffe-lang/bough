@@ -6,6 +6,7 @@ import re
 MINUTE_MS = 60_000
 MINUTES = 10
 COUNTERS = {"protocol", "other", "external", "timer"}
+LAUNCH = {"launch-request", "launch-started"}
 COMMITS = {"commit": "other_commits", "clock-commit": "clock_commits", "list-commit": "other_commits"}
 
 
@@ -37,7 +38,7 @@ def first_light(lines, *, owner_reaped=False):
             saw_picture = True
         elif kind in {"clock-commit", "list-commit"} and saw_picture and 0 < w < 1024 and 0 < h < 32:
             pass
-        elif kind in COUNTERS | {"launch-started"} and w == h == 0:
+        elif kind in COUNTERS | LAUNCH and w == h == 0:
             pass
         elif kind == "end" and w == h == 0:
             ended = True
@@ -61,7 +62,7 @@ def observation(lines, pid, begin, *, owner_reaped=False):
                      clock_commits=0, other_commits=0) for i in range(MINUTES)]
     for wall, kind in records:
         minute = (wall - begin) // MINUTE_MS
-        if 0 <= minute < MINUTES and kind not in {"end", "launch-started"}:
+        if 0 <= minute < MINUTES and kind not in LAUNCH | {"end"}:
             key = COMMITS.get(kind, kind)
             counters[minute][key] += 1
     return counters

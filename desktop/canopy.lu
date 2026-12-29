@@ -660,8 +660,6 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
             let p = far.as_pointer_motion(e) else |_| return false
             bar.pointer_x = p.x
             bar.pointer_y = p.y
-            let unit = launch_bar.hit(live_pins(bar), p.x, p.y)
-            launch_action.motion(mut bar.launch, unit)
         } else if e.kind == far.POINTER_BUTTON {
             let p = far.as_pointer_button(e) else |_| return false
             if p.button != 0 then return true
@@ -863,11 +861,15 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
             let w = bar.next.width
             let h = bar.next.height
             let started = successful_start(bar, e)
+            let prior_tag = bar.tag
             if e.kind == far.LINK_FAULT || !update(mut c, mut bar, e) {
                 print("canopy: could not place or draw the bar")
                 return 5
             }
             if drew { bough_trace.stamp(mut r, "commit", w, h) else |_| return 6 }
+            if bar.tag != prior_tag && launch_action.sent(bar.launch, bar.tag) {
+                bough_trace.stamp(mut r, "launch-request", 0, 0) else |_| return 6
+            }
             if started { bough_trace.stamp(mut r, "launch-started", 0, 0) else |_| return 6 }
             let status = commit_updates(mut c, mut bar, mut r)
             if status != 0 then return status

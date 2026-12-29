@@ -55,11 +55,6 @@ pub fn press(mut state: State, unit: str) {
     if state.tag == 0 { remember(mut state.armed, unit) }
 }
 
-/// Cancel an armed gesture when it leaves its button.
-pub fn motion(mut state: State, unit: str) {
-    if !same(state.armed, unit) { (mut state.armed).reset() }
-}
-
 /// Forget a gesture when the pointer or the surface goes away.
 pub fn cancel(mut state: State) {
     state.held = false
@@ -107,6 +102,9 @@ pub fn ran(mut state: State, tag: int, outcome: int, step: int, now: int) {
     }
     finish(mut state, result, now)
 }
+
+/// Whether the current request was sent with this tag and still awaits acceptance.
+pub fn sent(state: State, tag: int) -> bool { state.phase == SENT && state.tag == tag }
 
 /// Whether a tagged completion would settle the outstanding accepted request.
 pub fn accepts(state: State, tag: int) -> bool { state.phase == WAITING && state.tag == tag }
