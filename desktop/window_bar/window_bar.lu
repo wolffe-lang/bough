@@ -25,7 +25,8 @@ fn points(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
 
 /// Reserve the middle of the existing bar, between the label and clock.
 pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, enabled: bool) -> Layout {
-    layout_from(w, h, num, den, clock_x, points(96, num, den), enabled)
+    let left = if num > 0 && den > 0 then points(96, num, den) else 0
+    layout_from(w, h, num, den, clock_x, left, enabled)
 }
 
 /// Lay out the strip after the controls that precede it.
