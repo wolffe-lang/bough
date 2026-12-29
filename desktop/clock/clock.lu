@@ -44,6 +44,7 @@ pub fn label(c: Clock) -> str {
 }
 
 const MINUTE_MS: int = 60000
+
 const INSET: int = 12
 
 fn two(n: int) -> str {

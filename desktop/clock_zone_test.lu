@@ -1,6 +1,6 @@
-use clock
 use std.env
 use std.fs
+use clock
 
 fn scratch_name(kind: str) -> str {
     let directory = env.get("TMPDIR") else "target"
@@ -31,8 +31,10 @@ fn test_unset_timezone_uses_the_local_time_file() {
     var written = true
     fs.write_chunk(mut file, bytes) else |_| { written = false }
     fs.close(take file) else |_| { written = false }
-    let local = clock.civil_sample(0, 5, clock.ZoneSource { set: false, value: "UTC0", local_file: path })
-    let override = clock.civil_sample(0, 5, clock.ZoneSource { set: true, value: "UTC0", local_file: path })
+    let local = clock.civil_sample(0, 5, clock.
+        ZoneSource { set: false, value: "UTC0", local_file: path })
+    let override = clock.civil_sample(0, 5, clock.
+        ZoneSource { set: true, value: "UTC0", local_file: path })
     fs.remove(path) else |_| { written = false }
     assert(written)
     assert(local.local && local.hour == 2 && local.minute == 0)
@@ -42,7 +44,8 @@ fn test_unset_timezone_uses_the_local_time_file() {
 fn test_an_unavailable_local_time_file_displays_explicit_utc() {
     let missing = scratch_name("absent")
     assert(!fs.exists(missing))
-    let got = clock.civil_sample(45240000, 8, clock.ZoneSource { set: false, value: "", local_file: missing })
+    let got = clock.civil_sample(45240000, 8, clock.
+        ZoneSource { set: false, value: "", local_file: missing })
     var c = clock.new()
     assert(clock.refresh(mut c, got, true))
     assert(clock.label(c) == "12:34 UTC")

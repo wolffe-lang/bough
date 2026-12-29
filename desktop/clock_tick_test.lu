@@ -2,9 +2,17 @@ use clock
 
 fn test_idle_wait_returns_once_per_minute_over_an_hour() {
     var c = clock.new()
-    let _first = clock.refresh(mut c, clock.Sample {
-        wall_ms: 0, monotonic_ms: 0, hour: 9, minute: 0, local: true,
-    }, true)
+    let _first = clock.refresh(
+        mut c,
+        clock.Sample {
+            wall_ms: 0,
+            monotonic_ms: 0,
+            hour: 9,
+            minute: 0,
+            local: true,
+        },
+        true,
+    )
     var wakes = 0
     var redraws = 0
     var now = 0
@@ -14,14 +22,32 @@ fn test_idle_wait_returns_once_per_minute_over_an_hour() {
         now = due
         wakes += 1
         let minute = now / 60000
-        if clock.refresh(mut c, clock.Sample {
-            wall_ms: now, monotonic_ms: now, hour: 9 + minute / 60, minute: minute % 60, local: true,
-        }, true) { redraws += 1 }
+        if clock.refresh(
+            mut c,
+            clock.Sample {
+                wall_ms: now,
+                monotonic_ms: now,
+                hour: 9 + minute / 60,
+                minute: minute % 60,
+                local: true,
+            },
+            true,
+        ) {
+            redraws += 1
+        }
     }
     assert(wakes == 60)
     assert(redraws == 60)
-    let _off = clock.refresh(mut c, clock.Sample {
-        wall_ms: now, monotonic_ms: now, hour: 10, minute: 0, local: true,
-    }, false)
+    let _off = clock.refresh(
+        mut c,
+        clock.Sample {
+            wall_ms: now,
+            monotonic_ms: now,
+            hour: 10,
+            minute: 0,
+            local: true,
+        },
+        false,
+    )
     assert(clock.deadline(c) == -1)
 }

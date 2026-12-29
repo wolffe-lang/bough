@@ -16,11 +16,23 @@ fn floor_seconds(wall: int) -> int {
 
 fn in_utc(wall: int, monotonic: int, seconds: int) -> Sample {
     let utc = (seconds % 86400 + 86400) % 86400
-    Sample { wall_ms: wall, monotonic_ms: monotonic, hour: utc / 3600, minute: utc % 3600 / 60, local: false }
+    Sample {
+        wall_ms: wall,
+        monotonic_ms: monotonic,
+        hour: utc / 3600,
+        minute: utc % 3600 / 60,
+        local: false,
+    }
 }
 
 fn in_local(wall: int, monotonic: int, got: time.Local) -> Sample {
-    Sample { wall_ms: wall, monotonic_ms: monotonic, hour: got.hour, minute: got.minute, local: true }
+    Sample {
+        wall_ms: wall,
+        monotonic_ms: monotonic,
+        hour: got.hour,
+        minute: got.minute,
+        local: true,
+    }
 }
 
 /// Sample the system's TZ or /etc/localtime; do not substitute unmarked UTC.

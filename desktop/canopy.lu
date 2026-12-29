@@ -61,8 +61,15 @@ struct Bar {
 
 fn no_picture() -> Picture {
     Picture {
-        pool: 0, bytes: 0, serial: 0, width: 0, height: 0, num: 1, den: 1,
-        clock_box: bough.Box { x: 0, y: 0, width: 0, height: 0 }, second: 0,
+        pool: 0,
+        bytes: 0,
+        serial: 0,
+        width: 0,
+        height: 0,
+        num: 1,
+        den: 1,
+        clock_box: bough.Box { x: 0, y: 0, width: 0, height: 0 },
+        second: 0,
     }
 }
 
@@ -83,14 +90,25 @@ fn blank() -> Bar {
         watch: clock.new(),
         next: no_picture(),
         buffers: Buffers {
-            picture: no_picture(), file: no_file(), first_id: 0, second_id: 0,
-            first_free: false, second_free: false, shown: 0,
+            picture: no_picture(),
+            file: no_file(),
+            first_id: 0,
+            second_id: 0,
+            first_free: false,
+            second_free: false,
+            shown: 0,
         },
     }
 }
 
 fn note_output(mut bar: Bar, got: far.OutputInfo) {
-    let out = Output { id: got.object, width: got.width, height: got.height, num: got.scale_num, den: got.scale_den }
+    let out = Output {
+        id: got.object,
+        width: got.width,
+        height: got.height,
+        num: got.scale_num,
+        den: got.scale_den,
+    }
     for i in 0..bar.outputs.len {
         if bar.outputs[i].id == out.id {
             bar.outputs[i] = out
@@ -117,9 +135,17 @@ fn discard_pool(mut c: far.Connection, mut bar: Bar) -> bool {
 }
 
 fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
-    let _ = clock.refresh(mut bar.watch, clock.Sample {
-        wall_ms: 0, monotonic_ms: 0, hour: 0, minute: 0, local: false,
-    }, false)
+    let _ = clock.refresh(
+        mut bar.watch,
+        clock.Sample {
+            wall_ms: 0,
+            monotonic_ms: 0,
+            hour: 0,
+            minute: 0,
+            local: false,
+        },
+        false,
+    )
     if bar.buffers.first_id == 0 then return true
     let first = far.BufferId { id: bar.buffers.first_id }
     let second = far.BufferId { id: bar.buffers.second_id }
@@ -134,7 +160,9 @@ fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
     bar.buffers.first_free = false
     bar.buffers.second_free = false
     bar.buffers.shown = 0
-    far.buffer_end(mut c.client, first) && far.buffer_end(mut c.client, second) && far.pool_end(mut c.client, pool)
+    far.buffer_end(mut c.client, first) &&
+        far.buffer_end(mut c.client, second) &&
+        far.pool_end(mut c.client, pool)
 }
 
 fn retire(mut c: far.Connection, mut bar: Bar) -> bool {
@@ -161,12 +189,15 @@ fn place_bar(mut c: far.Connection, mut bar: Bar) -> bool {
         if !retire(mut c, mut bar) then return false
         let surface = far.desk_make_surface(mut c.client, far.root_desk(c.client))
         if surface.id == 0 then return false
-        let panel = far.shell_make_panel(mut c.client, far.root_shell(c.client), surface, far.OutputId { id: chosen })
+        let panel = far.shell_make_panel(mut c.
+            client, far.root_shell(c.client), surface, far.OutputId { id: chosen })
         if panel.id == 0 then return false
         if !far.panel_place(mut c.client, panel, p.spot) then return false
         if !far.panel_keyboard(mut c.client, panel, p.keyboard) then return false
         // No pointer actions are wired on the first bar. Its picture does not take presses.
-        if !far.surface_input(mut c.client, surface, false, []) then return false
+        if !far.surface_input(mut c.client, surface, false, []) {
+            return false
+        }
         if !far.panel_open(mut c.client, panel) then return false
         bar.on = chosen
         bar.panel = panel.id
@@ -181,8 +212,14 @@ fn clock_box(p: far.SurfaceConfigure, on: bool) -> bough.Box {
     let empty = bough.Box { x: 0, y: 0, width: 0, height: 0 }
     if !on then return empty
     let face = letters.face(p.scale_num, p.scale_den) else |_| return empty
-    let out = clock.box(p.width, p.height, p.scale_num, p.scale_den,
-        letters.width(face, "00:00 UTC", 0), letters.height(face, 0))
+    let out = clock.box(
+        p.width,
+        p.height,
+        p.scale_num,
+        p.scale_den,
+        letters.width(face, "00:00 UTC", 0),
+        letters.height(face, 0),
+    )
     let pad = (12 * p.scale_num + p.scale_den / 2) / p.scale_den
     let left = 2 * pad + letters.width(face, "Bough", 0)
     letters.end(take face)
@@ -235,7 +272,15 @@ fn words(image: pigment.Bitmap, w: int, h: int) -> List[u32] {
     pixels
 }
 
-fn paint_text(mut image: pigment.Bitmap, mut face: letters.Face, x: int, y: int, w: int, label: str, ink: pigment.Color) {
+fn paint_text(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    x: int,
+    y: int,
+    w: int,
+    label: str,
+    ink: pigment.Color,
+) {
     let bytes = label.bytes()
     let left = x + w - letters.width(face, label, 0)
     letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
@@ -249,19 +294,46 @@ fn paint(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
     }
     let palette = theme.usual()
     let area = pigment.area(image)
-    pigment.fill(mut image, area, pigment.rect(0, 0, p.width, p.height), rgb(theme.colour(palette, dark, theme.STRIP)))
+    pigment.fill(
+        mut image,
+        area,
+        pigment.rect(0, 0, p.width, p.height),
+        rgb(theme.colour(palette, dark, theme.STRIP)),
+    )
     let y = p.height - 1
-    pigment.fill(mut image, area, pigment.rect(0, y, p.width, 1), rgb(theme.colour(palette, dark, theme.LINE)))
+    pigment.fill(
+        mut image,
+        area,
+        pigment.rect(0, y, p.width, 1),
+        rgb(theme.colour(palette, dark, theme.LINE)),
+    )
     let x = (12 * p.num + p.den / 2) / p.den
     let high = letters.height(face, 0)
     if high <= y {
         let left = if p.clock_box.width > 0 then p.clock_box.x - 2 * x else p.width - 2 * x
         let title = letters.fit(face, "Bough", 0, left, false).bytes()
-        letters.draw(mut image, area, x, (y - high) / 2, title, 0, title.len, mut face, rgb(theme.colour(palette, dark, theme.TEXT)))
+        letters.draw(
+            mut image,
+            area,
+            x,
+            (y - high) / 2,
+            title,
+            0,
+            title.len,
+            mut face,
+            rgb(theme.colour(palette, dark, theme.TEXT)),
+        )
     }
     if p.clock_box.width > 0 {
-        paint_text(mut image, mut face, p.clock_box.x, p.clock_box.y, p.clock_box.width, label,
-            rgb(theme.colour(palette, dark, theme.TEXT)))
+        paint_text(
+            mut image,
+            mut face,
+            p.clock_box.x,
+            p.clock_box.y,
+            p.clock_box.width,
+            label,
+            rgb(theme.colour(palette, dark, theme.TEXT)),
+        )
     }
     let pixels = words(image, p.width, p.height)
     pigment.end_bitmap(take image)
@@ -278,9 +350,21 @@ fn clock_pixels(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
     }
     let palette = theme.usual()
     // The clock lies entirely on the unchanged, solid portion of Bough.
-    pigment.fill(mut image, pigment.area(image), pigment.rect(0, 0, r.width, r.height),
-        rgb(theme.colour(palette, dark, theme.STRIP)))
-    paint_text(mut image, mut face, 0, 0, r.width, label, rgb(theme.colour(palette, dark, theme.TEXT)))
+    pigment.fill(
+        mut image,
+        pigment.area(image),
+        pigment.rect(0, 0, r.width, r.height),
+        rgb(theme.colour(palette, dark, theme.STRIP)),
+    )
+    paint_text(
+        mut image,
+        mut face,
+        0,
+        0,
+        r.width,
+        label,
+        rgb(theme.colour(palette, dark, theme.TEXT)),
+    )
     let pixels = words(image, r.width, r.height)
     pigment.end_bitmap(take image)
     letters.end(take face)
@@ -288,7 +372,14 @@ fn clock_pixels(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
 }
 
 // Transfer the descriptor, not the allocating turn's temporary write band.
-fn keep_picture(mut out: Buffers, take file: far.SharedFile, p: Picture, front: int, back: int, shown: int) {
+fn keep_picture(
+    mut out: Buffers,
+    take file: far.SharedFile,
+    p: Picture,
+    front: int,
+    back: int,
+    shown: int,
+) {
     out.file.file.fd = file.file.fd
     out.file.size = file.size
     out.picture.pool = p.pool
@@ -321,7 +412,12 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     var okay = true
     far.write_pixels(mut file, image, pixels, 0, 0, p.width, p.height) else |_| { okay = false }
     if okay && p.second > 0 {
-        let back = far.Image { offset: p.second, stride: p.width * 4, width: p.width, height: p.height }
+        let back = far.Image {
+            offset: p.second,
+            stride: p.width * 4,
+            width: p.width,
+            height: p.height,
+        }
         far.write_pixels(mut file, back, pixels, 0, 0, p.width, p.height) else |_| { okay = false }
     }
     if !okay {
@@ -331,7 +427,15 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     let pool = far.PoolId { id: p.pool }
     let surface = far.SurfaceId { id: bar.surface }
     if !far.pool_opened(mut c.client, pool) then return false
-    let buf = far.pool_make_buffer(mut c.client, pool, 0, p.width, p.height, p.width * 4, far.FORMAT_BGRX)
+    let buf = far.pool_make_buffer(
+        mut c.client,
+        pool,
+        0,
+        p.width,
+        p.height,
+        p.width * 4,
+        far.FORMAT_BGRX,
+    )
     if buf.id == 0 then return false
     let whole = far.Rect { x: 0, y: 0, width: p.width, height: p.height }
     if !far.surface_accept(mut c.client, surface, p.serial) then return false
@@ -343,7 +447,15 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
         // The server keeps the bytes while the committed picture needs them.
         return far.buffer_end(mut c.client, buf) && discard_pool(mut c, mut bar)
     }
-    let back = far.pool_make_buffer(mut c.client, pool, p.second, p.width, p.height, p.width * 4, far.FORMAT_BGRX)
+    let back = far.pool_make_buffer(
+        mut c.client,
+        pool,
+        p.second,
+        p.width,
+        p.height,
+        p.width * 4,
+        far.FORMAT_BGRX,
+    )
     if back.id == 0 then return false
     bar.next.pool = 0
     keep_picture(mut bar.buffers, take file, p, buf.id, back.id, clock.label_key(bar.watch))
@@ -365,7 +477,9 @@ fn show_clock(mut c: far.Connection, mut bar: Bar) -> int {
     let base = if use_first then 0 else p.second
     let part = far.Image {
         offset: base + (r.y * p.width + r.x) * 4,
-        stride: p.width * 4, width: r.width, height: r.height,
+        stride: p.width * 4,
+        width: r.width,
+        height: r.height,
     }
     far.write_pixels(mut bar.buffers.file, part, pixels, 0, 0, r.width, r.height) else |_| return -1
     let id = if use_first then bar.buffers.first_id else bar.buffers.second_id
@@ -407,7 +521,8 @@ fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     } else if e.kind == far.SHELL_SHOW_WANTED {
         // No transient has been wired yet. Do not keep the compositor waiting for an answer.
         let got = far.as_shell_show_wanted(e) else |_| return false
-        return far.shell_shown(mut c.client, far.root_shell(c.client), got.serial, far.PanelId { id: 0 })
+        return far.shell_shown(mut c.
+            client, far.root_shell(c.client), got.serial, far.PanelId { id: 0 })
     }
     true
 }
@@ -430,7 +545,11 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
     var bar = blank()
     loop {
         region turn {
-            let e = bough_trace.next_before(mut c, mut r, clock.deadline(bar.watch)) else |e| match e {
+            let e = bough_trace.next_before(
+                mut c,
+                mut r,
+                clock.deadline(bar.watch),
+            ) else |e| match e {
                 trace_failed => { return 6 },
                 closed => { return 0 },
             }
@@ -448,7 +567,9 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
                 continue
             }
             if e.kind == far.SHELL_REPLACED || e.kind == far.LINK_GOODBYE then return 0
-            if e.kind == far.KEYBOARD_ENTER || e.kind == far.KEYBOARD_KEY || e.kind == far.KEYBOARD_TEXT {
+            if e.kind == far.KEYBOARD_ENTER ||
+                e.kind == far.KEYBOARD_KEY ||
+                e.kind == far.KEYBOARD_TEXT {
                 bough_trace.stamp(mut r, "keyboard", 0, 0) else |_| return 6
             } else if e.kind != far.BUFFER_RELEASE && e.kind != far.POOL_READY {
                 // This marker disqualifies the interval. It is not another counted wait return.
