@@ -1,0 +1,32 @@
+use catalogue
+use launch_catalogue
+
+fn source(file: str, unit: str, name: str) -> catalogue.Source {
+    catalogue.Source { file: copy file, text: "aurora-app 1\nunit = {unit}\nname = {name}\n" }
+}
+
+fn test_only_valid_installed_units_appear_and_hollow_comes_first() {
+    let terminal = source("z.aurora-app", "hollow", "Terminal")
+    let manager = source("a.aurora-app", "glade", "File manager")
+    let malformed = source("m.aurora-app", "glade", "")
+    let other = source("downloads.aurora-app", "other", "Other")
+    let extra = source("duplicate.aurora-app", "glade", "A duplicate")
+    let tagged = catalogue.collect([manager, terminal, other])
+    let pins = launch_catalogue.offered(tagged, true)
+    assert(pins.len == 2)
+    assert(pins[0].unit == "hollow" && pins[0].label == "Hollow")
+    assert(pins[1].unit == "glade" && pins[1].label == "Glade")
+    let no_glade = launch_catalogue.offered(catalogue.collect([terminal, malformed, other]), true)
+    assert(no_glade.len == 1 && no_glade[0].unit == "hollow")
+    let doubled = launch_catalogue.offered(catalogue.collect([terminal, manager, extra]), true)
+    assert(doubled.len == 1 && doubled[0].unit == "hollow")
+    let empty = catalogue.collect([])
+    assert(launch_catalogue.offered(empty, true).len == 0)
+}
+
+fn test_without_commands_or_a_snapshot_no_launch_button_is_offered() {
+    let offered = catalogue.collect([source("hollow.aurora-app", "hollow", "Terminal")])
+    assert(launch_catalogue.offered(offered, false).len == 0)
+    assert(launch_catalogue.offered(offered, true).len == 1)
+    assert(launch_catalogue.offered(catalogue.collect([]), true).len == 0)
+}

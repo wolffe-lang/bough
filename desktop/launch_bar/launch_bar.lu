@@ -54,6 +54,8 @@ pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin],
     Layout { tiles: tiles, status: status, strip_x: x + status.width }
 }
 
+pub fn hit(_l: Layout, _x_fixed: int, _y_fixed: int) -> str { "" }
+
 fn rgb(palette: theme.Theme, dark: bool, role: int) -> pigment.Color {
     let word = theme.colour(palette, dark, role)
     pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)

@@ -1,0 +1,6 @@
+//! Match Bough's pinned descriptions to the authoritative display snapshot.
+
+use catalogue
+use launch_bar
+
+pub fn offered(_snapshot: catalogue.Catalogue, _commands: bool) -> List[launch_bar.Pin] { [] }

@@ -1,0 +1,112 @@
+use far
+use launch_action
+
+fn click(mut state: launch_action.State, tag: int) -> str {
+    launch_action.press(mut state, "hollow")
+    launch_action.release(mut state, "hollow", "Hollow", tag)
+}
+
+fn test_one_complete_primary_click_sends_one_request() {
+    var state = launch_action.new()
+    assert(launch_action.release(mut state, "hollow", "Hollow", 1) == "")
+    launch_action.press(mut state, "hollow")
+    launch_action.motion(mut state, "")
+    launch_action.motion(mut state, "hollow")
+    assert(launch_action.release(mut state, "hollow", "Hollow", 2) == "")
+    launch_action.press(mut state, "hollow")
+    launch_action.press(mut state, "glade")
+    assert(launch_action.release(mut state, "glade", "Glade", 3) == "")
+    assert(click(mut state, 4) == "hollow")
+    assert(launch_action.release(mut state, "hollow", "Hollow", 5) == "")
+}
+
+fn test_no_second_request_while_sent_or_waiting() {
+    var state = launch_action.new()
+    assert(click(mut state, 31) == "hollow")
+    assert(click(mut state, 32) == "")
+    launch_action.ran(mut state, 31, far.OUTCOME_DONE, 0, 100)
+    assert(click(mut state, 33) == "")
+    launch_action.press(mut state, "hollow")
+    launch_action.started(mut state, 31, far.START_RESULT_STARTED, 200)
+    assert(launch_action.release(mut state, "hollow", "Hollow", 34) == "")
+    assert(click(mut state, 35) == "hollow")
+}
+
+fn test_acceptance_is_waiting_not_success_and_replies_require_tag_and_phase() {
+    var state = launch_action.new()
+    assert(click(mut state, 71) == "hollow")
+    assert(launch_action.view(state).message == "")
+    launch_action.started(mut state, 71, far.START_RESULT_STARTED, 100)
+    launch_action.ran(mut state, 70, far.OUTCOME_DONE, 0, 100)
+    assert(launch_action.view(state).waiting == "")
+    launch_action.ran(mut state, 71, far.OUTCOME_DONE, 0, 200)
+    assert(launch_action.view(state).waiting == "hollow")
+    assert(launch_action.view(state).message == "Starting Hollow...")
+    launch_action.ran(mut state, 71, far.OUTCOME_TOO_MANY, 1, 220)
+    launch_action.started(mut state, 70, far.START_RESULT_STARTED, 240)
+    assert(launch_action.view(state).waiting == "hollow")
+    launch_action.started(mut state, 71, far.START_RESULT_STARTED, 300)
+    assert(launch_action.view(state).waiting == "")
+    assert(launch_action.view(state).message == "")
+    assert(click(mut state, 72) == "hollow")
+    launch_action.started(mut state, 71, far.START_RESULT_FAILED, 400)
+    assert(launch_action.view(state).message == "")
+}
+
+fn terminal(result: int, message: str) {
+    var state = launch_action.new()
+    assert(click(mut state, 81) == "hollow")
+    launch_action.ran(mut state, 81, far.OUTCOME_DONE, 0, 100)
+    launch_action.started(mut state, 81, result, 200)
+    assert(launch_action.view(state).waiting == "")
+    assert(launch_action.view(state).message == message)
+    assert(launch_action.deadline(state) == 4200)
+    launch_action.started(mut state, 81, far.START_RESULT_FAILED, 300)
+    assert(launch_action.view(state).message == message)
+    assert(launch_action.deadline(state) == 4200)
+    launch_action.expire(mut state, 4199)
+    assert(launch_action.view(state).message == message)
+    launch_action.expire(mut state, 4200)
+    assert(launch_action.view(state).message == "")
+    assert(launch_action.deadline(state) == -1)
+    assert(click(mut state, 82) == "hollow")
+}
+
+fn test_gone_reports_no_longer_offered() {
+    terminal(far.START_RESULT_GONE, "Hollow is no longer offered")
+}
+
+fn test_unavailable_reports_uncertainty() {
+    terminal(far.START_RESULT_UNAVAILABLE, "Hollow: start not confirmed")
+}
+
+fn test_refused_reports_refusal() {
+    terminal(far.START_RESULT_REFUSED, "Hollow: start refused")
+}
+
+fn test_failed_reports_failure() {
+    terminal(far.START_RESULT_FAILED, "Hollow could not start")
+}
+
+fn test_too_many_displays_refusal_without_waiting_for_a_completion() {
+    var state = launch_action.new()
+    assert(click(mut state, 91) == "hollow")
+    launch_action.ran(mut state, 91, far.OUTCOME_TOO_MANY, 1, 100)
+    assert(launch_action.view(state).waiting == "")
+    assert(launch_action.view(state).message == "Hollow: start refused")
+    launch_action.started(mut state, 91, far.START_RESULT_STARTED, 200)
+    assert(launch_action.view(state).message == "Hollow: start refused")
+    assert(click(mut state, 92) == "hollow")
+    assert(launch_action.view(state).message == "")
+}
+
+fn test_idle_sent_and_waiting_do_not_arm_a_repeating_timer() {
+    var state = launch_action.new()
+    assert(launch_action.deadline(state) == -1)
+    assert(click(mut state, 101) == "hollow")
+    assert(launch_action.deadline(state) == -1)
+    launch_action.ran(mut state, 101, far.OUTCOME_DONE, 0, 100)
+    assert(launch_action.deadline(state) == -1)
+    launch_action.started(mut state, 101, far.START_RESULT_STARTED, 200)
+    assert(launch_action.deadline(state) == -1)
+}

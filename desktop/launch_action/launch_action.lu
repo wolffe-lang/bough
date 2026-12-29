@@ -1,0 +1,28 @@
+//! Interaction state for Bough’s pinned programs.
+
+pub struct State {
+    phase: int,
+}
+
+pub struct View {
+    pub waiting: str,
+    pub message: str,
+}
+
+pub fn new() -> State { State { phase: 0 } }
+
+pub fn press(mut _state: State, _unit: str) {}
+
+pub fn motion(mut _state: State, _unit: str) {}
+
+pub fn release(mut _state: State, _unit: str, _label: str, _tag: int) -> str { "" }
+
+pub fn ran(mut _state: State, _tag: int, _outcome: int, _step: int, _now: int) {}
+
+pub fn started(mut _state: State, _tag: int, _result: int, _now: int) {}
+
+pub fn view(_state: State) -> View { View { waiting: "", message: "" } }
+
+pub fn deadline(_state: State) -> int { -1 }
+
+pub fn expire(mut _state: State, _now: int) {}
