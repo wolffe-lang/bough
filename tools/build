@@ -6,7 +6,34 @@ cd "$BOUGH_ROOT"
 . tools/toolchain.sh
 case "${1:-}" in
     ""|--witness) ;;
-    *) printf '%s\n' 'usage: tools/build [--witness]' >&2; exit 2 ;;
+    --static)
+        if [ "$(uname -s)" != Linux ]; then
+            printf '%s\n' 'build: --static needs Linux' >&2
+            exit 2
+        fi
+        BOUGH_STATIC_CC=$(command -v cc)
+        export BOUGH_STATIC_CC
+        mkdir -p target/static/bin
+        printf '%s\n' '#!/bin/sh' 'exec "$BOUGH_STATIC_CC" -static "$@"' >target/static/bin/cc
+        chmod 755 target/static/bin/cc
+        PATH="$BOUGH_ROOT/target/static/bin:$PATH"
+        export PATH
+        "$WOLF" build --release --no-cache --deny-warnings desktop/canopy.lu -o target/static/canopy
+        # A failed ELF inspection is not evidence that a segment is absent.
+        headers=$(LC_ALL=C readelf -lW target/static/canopy)
+        if printf '%s\n' "$headers" | grep -Eq '(^[[:space:]]*INTERP[[:space:]]|Requesting program interpreter:)'; then
+            printf '%s\n' 'FAIL build.static: interpreter segment present' >&2
+            exit 1
+        fi
+        if ! printf '%s\n' "$headers" | grep -Eq '^[[:space:]]*LOAD[[:space:]]'; then
+            printf '%s\n' 'FAIL build.static: no loadable ELF segment' >&2
+            exit 1
+        fi
+        bytes=$(wc -c <target/static/canopy | tr -d '[:space:]')
+        printf 'PASS build.static bytes=%s interpreter=none\n' "$bytes"
+        exit 0
+        ;;
+    *) printf '%s\n' 'usage: tools/build [--witness|--static]' >&2; exit 2 ;;
 esac
 mkdir -p target/native
 "$WOLF" build --deny-warnings desktop/canopy.lu -o target/native/canopy

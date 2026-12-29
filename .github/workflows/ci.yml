@@ -22,3 +22,6 @@ jobs:
       - run: tools/fetch-deps
       - run: tools/build --witness
       - run: tools/test --headless
+      - name: link and inspect static Canopy
+        if: runner.os == 'Linux'
+        run: tools/build --static
