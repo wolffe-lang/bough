@@ -54,6 +54,7 @@ class TraceRows(unittest.TestCase):
             "119999 111199 pointer-release 32768 4096",
             "119999 111199 launch-request 0 0",
         ] + self.rows()[5:]
+        self.assertTrue(hasattr(trace, "launch_gestures"), "gesture association is not implemented")
         self.assertEqual(trace.launch_gestures(rows), [
             ((32768, 4096), ((47616, 4096), (33280, 15360)), (33280, 15360), 0),
             ((32768, 4096), ((33280, -256), (32768, 4096)), (32768, 4096), 1),
