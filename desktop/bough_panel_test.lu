@@ -1,0 +1,26 @@
+use bough_panel
+use far
+
+fn test_bough_uses_the_existing_full_width_reserved_role() {
+    let p = bough_panel.plan(1024, 768, 1, 1)
+    assert(p.visible)
+    assert(p.spot.layer == far.LAYER_ABOVE && p.spot.edge == far.EDGE_TOP)
+    assert(p.spot.align == far.ALIGN_START && p.spot.gap == 0 && p.spot.inset == 0)
+    assert(p.spot.width == 0 && p.spot.height == 32 && p.spot.keep == 32)
+    assert(p.keyboard == far.KEYBOARD_USE_NEVER)
+}
+
+fn test_scaled_reservation_and_no_panel_for_no_room() {
+    let p = bough_panel.plan(1281, 961, 3, 2)
+    assert(p.visible && p.spot.height == 48 && p.spot.keep == 48)
+    assert(!bough_panel.plan(1024, 1, 1, 1).visible)
+    assert(!bough_panel.plan(0, 0, 1, 1).visible)
+}
+
+fn test_configured_pool_size_is_exact_and_checked() {
+    assert(bough_panel.pool_bytes(1024, 32, 131072 as u64) == 131072)
+    assert(bough_panel.pool_bytes(1024, 32, 131071 as u64) == 0)
+    assert(bough_panel.pool_bytes(1, 1, 4 as u64) == 4096)
+    assert(bough_panel.pool_bytes(0, 32, 1000000 as u64) == 0)
+    assert(bough_panel.pool_bytes(16385, 32, 10000000 as u64) == 0)
+}
