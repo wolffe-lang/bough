@@ -42,7 +42,7 @@ struct Buffers {
     second_id: int,
     first_free: bool,
     second_free: bool,
-    shown: str,
+    shown: int,
 }
 
 struct Bar {
@@ -84,7 +84,7 @@ fn blank() -> Bar {
         next: no_picture(),
         buffers: Buffers {
             picture: no_picture(), file: no_file(), first_id: 0, second_id: 0,
-            first_free: false, second_free: false, shown: "",
+            first_free: false, second_free: false, shown: 0,
         },
     }
 }
@@ -124,13 +124,16 @@ fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
     let first = far.BufferId { id: bar.buffers.first_id }
     let second = far.BufferId { id: bar.buffers.second_id }
     let pool = far.PoolId { id: bar.buffers.picture.pool }
-    far.close_memory(take bar.buffers.file)
-    bar.buffers.file = no_file()
+    // Close the descriptor but keep the write band in the bar's own region.
+    let descriptor = fs.File { fd: bar.buffers.file.file.fd }
+    fs.close(take descriptor) else |_| {}
+    bar.buffers.file.file.fd = -1
+    bar.buffers.file.size = 0
     bar.buffers.first_id = 0
     bar.buffers.second_id = 0
     bar.buffers.first_free = false
     bar.buffers.second_free = false
-    bar.buffers.shown = ""
+    bar.buffers.shown = 0
     far.buffer_end(mut c.client, first) && far.buffer_end(mut c.client, second) && far.pool_end(mut c.client, pool)
 }
 
@@ -284,6 +287,29 @@ fn clock_pixels(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
     pixels
 }
 
+// Transfer the descriptor, not the allocating turn's temporary write band.
+fn keep_picture(mut out: Buffers, take file: far.SharedFile, p: Picture, front: int, back: int, shown: int) {
+    out.file.file.fd = file.file.fd
+    out.file.size = file.size
+    out.picture.pool = p.pool
+    out.picture.bytes = p.bytes
+    out.picture.serial = p.serial
+    out.picture.width = p.width
+    out.picture.height = p.height
+    out.picture.num = p.num
+    out.picture.den = p.den
+    out.picture.clock_box.x = p.clock_box.x
+    out.picture.clock_box.y = p.clock_box.y
+    out.picture.clock_box.width = p.clock_box.width
+    out.picture.clock_box.height = p.clock_box.height
+    out.picture.second = p.second
+    out.first_id = front
+    out.second_id = back
+    out.first_free = false
+    out.second_free = true
+    out.shown = shown
+}
+
 fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool {
     if got.object != bar.next.pool || bar.next.pool == 0 then return true
     let p = copy bar.next
@@ -320,10 +346,7 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     let back = far.pool_make_buffer(mut c.client, pool, p.second, p.width, p.height, p.width * 4, far.FORMAT_BGRX)
     if back.id == 0 then return false
     bar.next.pool = 0
-    bar.buffers = Buffers {
-        file: file, picture: p, first_id: buf.id, second_id: back.id,
-        first_free: false, second_free: true, shown: copy label,
-    }
+    keep_picture(mut bar.buffers, take file, p, buf.id, back.id, clock.label_key(bar.watch))
     true
 }
 
@@ -331,8 +354,9 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
 // Replace its whole clock rectangle, attach it and damage just that rectangle.
 fn show_clock(mut c: far.Connection, mut bar: Bar) -> int {
     if bar.buffers.first_id == 0 then return 0
+    let key = clock.label_key(bar.watch)
+    if key == bar.buffers.shown then return 0
     let label = clock.label(bar.watch)
-    if label == bar.buffers.shown then return 0
     let use_first = bar.buffers.first_free
     if !use_first && !bar.buffers.second_free then return 0
     let p = copy bar.buffers.picture
@@ -351,7 +375,7 @@ fn show_clock(mut c: far.Connection, mut bar: Bar) -> int {
     if !far.surface_damage(mut c.client, surface, [damage]) then return -1
     if !far.surface_commit(mut c.client, surface) then return -1
     if use_first { bar.buffers.first_free = false } else { bar.buffers.second_free = false }
-    bar.buffers.shown = copy label
+    bar.buffers.shown = key
     1
 }
 

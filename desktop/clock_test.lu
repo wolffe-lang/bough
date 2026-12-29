@@ -65,6 +65,20 @@ fn test_utc_fallback_is_explicit_and_midnight_is_zero_padded() {
     assert(clock.label(c) == "00:00")
 }
 
+fn test_clock_buffer_label_changes_only_with_the_rendered_label() {
+    var c = clock.new()
+    assert(clock.label_key(c) == 0)
+    assert(clock.refresh(mut c, sample(0, 0, 0, 0, true), true))
+    let local_key = clock.label_key(c)
+    assert(local_key != 0)
+    assert(!clock.refresh(mut c, sample(0, 100, 0, 0, true), true))
+    assert(clock.deadline(c) == MINUTE + 100 && clock.label_key(c) == local_key)
+    assert(clock.refresh(mut c, sample(0, 100, 0, 0, false), true))
+    assert(clock.label_key(c) != 0 && clock.label_key(c) != local_key)
+    assert(clock.refresh(mut c, sample(0, 100, 0, 0, false), false))
+    assert(clock.label_key(c) == 0)
+}
+
 fn test_damage_box_leaves_the_separator_and_nonclock_pixels_out() {
     let r = clock.box(1024, 32, 1, 1, 48, 18)
     assert(r.x == 964 && r.y >= 0 && r.y + r.height < 32)
