@@ -25,6 +25,11 @@ fn points(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
 
 /// Reserve the middle of the existing bar, between the label and clock.
 pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, enabled: bool) -> Layout {
+    layout_from(w, h, num, den, clock_x, points(96, num, den), enabled)
+}
+
+/// Lay out the strip after the controls that precede it.
+pub fn layout_from(w: int, h: int, num: int, den: int, clock_x: int, left: int, enabled: bool) -> Layout {
     let blank = Layout {
         box: bough.Box { x: 0, y: 0, width: 0, height: 0 },
         gutter: 0,
@@ -32,7 +37,6 @@ pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, enabled: bool) -
         pad: 0,
     }
     if !enabled || num <= 0 || den <= 0 || h <= 1 then return blank
-    let left = points(96, num, den)
     let edge = if clock_x > 0 then clock_x else w
     let right = edge - points(12, num, den)
     let gutter = points(16, num, den)

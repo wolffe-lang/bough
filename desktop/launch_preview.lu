@@ -1,0 +1,63 @@
+//! member: false
+//!
+//! Offline drawing fixture; no display, socket or app process is used.
+
+use bough_paint
+use clock
+use launch_bar
+use pigment
+use std.env
+use std.fs
+use timber.letters
+use window_bar
+use window_strip
+
+fn render(path: str, pending: bool) -> int {
+    let width = 1280
+    let height = 32
+    let clock_label = "09:41"
+    var face = letters.face(1, 1) else |_| return 1
+    var image = pigment.bitmap(width, height, pigment.BGRX) else |_| return 1
+    let clock_box = clock.box(width, height, 1, 1, letters.width(face, "00:00 UTC", 0), letters.height(face, 0))
+    let pins = [
+        launch_bar.Pin { unit: "hollow", label: "Hollow", picture: launch_bar.TERMINAL },
+        launch_bar.Pin { unit: "glade", label: "Glade", picture: launch_bar.FOLDER },
+    ]
+    let launches = launch_bar.layout(width, height, 1, 1, clock_box.x, pins, pending)
+    let l = window_bar.layout_from(width, height, 1, 1, clock_box.x, launches.strip_x, true)
+    var strip = window_strip.new()
+    let titles = ["Terminal · notes", "Documents", "Build output", "Welcome"]
+    for i in 0..titles.len {
+        let id = (i + 1) as u64
+        window_strip.window(mut strip, id, true)
+        window_strip.title(mut strip, id, titles[i])
+    }
+    window_strip.focused(mut strip, 1)
+    window_strip.watching(mut strip)
+    let windows = window_bar.fit(l, 1, 1, strip) else |_| return 1
+    bough_paint.base(mut image, mut face, width, height, 1, 1, clock_box, true, clock_label)
+    let waiting = if pending then "hollow" else ""
+    let message = if pending then "Starting Hollow..." else ""
+    launch_bar.draw(mut image, mut face, launches, 1, 1, true, waiting, message)
+    window_bar.draw(mut image, mut face, l, windows, true, l.box.x)
+    var rgb = List[byte]()
+    for y in 0..height {
+        for x in 0..width {
+            let word = pigment.pixel(image, x, y)
+            (mut rgb).push((word >> 16 & 255) as byte)
+            (mut rgb).push((word >> 8 & 255) as byte)
+            (mut rgb).push((word & 255) as byte)
+        }
+    }
+    pigment.end_bitmap(take image)
+    letters.end(take face)
+    fs.write_bytes(path, rgb) else |_| return 1
+    0
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len != 2 then return 2
+    if render(args[0], false) != 0 then return 1
+    render(args[1], true)
+}

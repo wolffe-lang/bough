@@ -1,0 +1,140 @@
+//! Geometry and drawing for Bough's pinned programs.
+
+use bough
+use pigment
+use theme
+use timber.letters
+
+pub const TERMINAL: int = 1
+pub const FOLDER: int = 2
+
+/// A pinned programme's catalogue selector and local presentation.
+pub struct Pin {
+    pub unit: str,
+    pub label: str,
+    pub picture: int,
+}
+
+pub struct Tile {
+    pub pin: Pin,
+    pub box: bough.Box,
+}
+
+pub struct Layout {
+    pub tiles: List[Tile],
+    pub status: bough.Box,
+    pub strip_x: int,
+}
+
+fn px(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
+
+/// The pin and status lanes claim space before the window strip can use it.
+pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin], message: bool) -> Layout {
+    let empty = bough.Box { x: 0, y: 0, width: 0, height: 0 }
+    var tiles = List[Tile]()
+    if num < 1 || den < 1 then return Layout { tiles: tiles, status: empty, strip_x: 0 }
+    var x = px(96, num, den)
+    let y = px(4, num, den)
+    let high = px(24, num, den)
+    let gap = px(6, num, den)
+    let wide = px(88, num, den)
+    let right = (if clock_x > 0 then clock_x else w) - px(12, num, den)
+    if high > 0 && y + high <= h - 1 && wide > 0 {
+        for pin in pins {
+            if x + wide > right then break
+            (mut tiles).push(Tile { pin: copy pin, box: bough.Box { x: x, y: y, width: wide, height: high } })
+            x += wide + gap
+        }
+    }
+    let room = right - x
+    let wanted = px(248, num, den)
+    let status = if message && room > 0 {
+        bough.Box { x: x, y: y, width: if room < wanted then room else wanted, height: high }
+    } else { empty }
+    Layout { tiles: tiles, status: status, strip_x: x + status.width }
+}
+
+fn rgb(palette: theme.Theme, dark: bool, role: int) -> pigment.Color {
+    let word = theme.colour(palette, dark, role)
+    pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
+}
+
+fn rect(mut image: pigment.Bitmap, x: int, y: int, width: int, height: int, ink: pigment.Color) {
+    pigment.fill(mut image, pigment.area(image), pigment.rect(x, y, width, height), ink)
+}
+
+fn text(mut image: pigment.Bitmap, mut face: letters.Face, x: int, y: int, limit: int, label: str, ink: pigment.Color) {
+    let bytes = letters.fit(face, label, 0, limit, false).bytes()
+    letters.draw(mut image, pigment.area(image), x, y, bytes, 0, bytes.len, mut face, ink)
+}
+
+// Hand drawn on a 14×12 point grid: a terminal bezel with a prompt and a tabbed folder.
+fn stencil(picture: int) -> List[str] {
+    if picture == TERMINAL {
+        return [".############.", "#............#", "#............#", "#..#.........#",
+                "#...#........#", "#....#.......#", "#...#........#", "#..#.........#",
+                "#.....####...#", "#............#", "#............#", ".############."]
+    }
+    if picture == FOLDER {
+        return [".#####........", "#.....#.......", "#......######.", "#............#",
+                "##############", "#............#", "#............#", "#............#",
+                "#............#", "#............#", "#............#", ".############."]
+    }
+    []
+}
+
+fn icon(mut image: pigment.Bitmap, picture: int, left: int, top: int, num: int, den: int, ink: pigment.Color) {
+    let rows = stencil(picture)
+    for y in 0..rows.len {
+        let row = rows[y].bytes()
+        for x in 0..row.len {
+            if row[x] != 35 then continue
+            let dx = px(x, num, den)
+            let dy = px(y, num, den)
+            let width = px(x + 1, num, den) - dx
+            let height = px(y + 1, num, den) - dy
+            if width > 0 && height > 0 { rect(mut image, left + dx, top + dy, width, height, ink) }
+        }
+    }
+}
+
+/// Draw the planned pins and non-interactive message into the bar's frame.
+pub fn draw(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: int, den: int, dark: bool, waiting: str, message: str) {
+    let palette = theme.usual()
+    let line = rgb(palette, dark, theme.LINE)
+    let fill = rgb(palette, dark, theme.STRIP)
+    let ink = rgb(palette, dark, theme.TEXT)
+    let quiet = rgb(palette, dark, theme.QUIET)
+    var border = px(1, num, den)
+    if border < 1 { border = 1 }
+    let glyph_h = letters.height(face, 0)
+    for tile in l.tiles {
+        let r = copy tile.box
+        let pending = tile.pin.unit == waiting
+        let mark = if pending then ink else line
+        rect(mut image, r.x, r.y, r.width, r.height, mark)
+        rect(mut image, r.x + border, r.y + border, r.width - 2 * border, r.height - 2 * border, fill)
+        let inset = px(7, num, den)
+        icon(mut image, tile.pin.picture, r.x + inset, r.y + (r.height - px(12, num, den)) / 2, num, den, ink)
+        let words = px(26, num, den)
+        if r.height >= glyph_h {
+            text(mut image, mut face, r.x + words, r.y + (r.height - glyph_h) / 2, r.width - words - inset, tile.pin.label, ink)
+        }
+        if pending {
+            var dash = r.x + inset
+            let length = px(5, num, den)
+            let stride = px(8, num, den)
+            if stride > 0 && length > 0 {
+                while dash + length <= r.x + r.width - inset {
+                    rect(mut image, dash, r.y + r.height - 3 * border, length, border, ink)
+                    dash += stride
+                }
+            }
+        }
+    }
+    let r = copy l.status
+    let inset = px(8, num, den)
+    if r.width > 2 * inset && r.height >= glyph_h {
+        text(mut image, mut face, r.x + inset, r.y + (r.height - glyph_h) / 2, r.width - 2 * inset, message, quiet)
+    }
+}
