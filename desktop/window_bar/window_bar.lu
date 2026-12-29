@@ -1,0 +1,173 @@
+//! Render the window strip and describe the parts that accept the pointer.
+
+use bough
+use far
+use pigment
+use theme
+use timber.letters
+use window_strip
+
+/// The strip bounds and the fixed-width tiles inside the two end gutters.
+pub struct Layout {
+    box: bough.Box,
+    gutter: int,
+    tile: int,
+    pad: int,
+}
+
+/// Which drawn tile or edge is under the pointer. Zeroes mean neither.
+pub struct Hit {
+    id: u64,
+    direction: int,
+}
+
+fn points(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
+
+/// Reserve the middle of the existing bar, between the label and clock.
+pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, enabled: bool) -> Layout {
+    let blank = Layout {
+        box: bough.Box { x: 0, y: 0, width: 0, height: 0 },
+        gutter: 0,
+        tile: 0,
+        pad: 0,
+    }
+    if !enabled || num <= 0 || den <= 0 || h <= 1 then return blank
+    let left = points(96, num, den)
+    let edge = if clock_x > 0 then clock_x else w
+    let right = edge - points(12, num, den)
+    let gutter = points(16, num, den)
+    let tile = points(144, num, den)
+    let pad = points(8, num, den)
+    if right - left < tile + 2 * gutter || tile <= 2 * pad || gutter < 1 then return blank
+    Layout {
+        box: bough.Box { x: left, y: 0, width: right - left, height: h - 1 },
+        gutter: gutter,
+        tile: tile,
+        pad: pad,
+    }
+}
+
+/// Width reserved for the titles themselves, excluding overflow controls.
+pub fn room(l: Layout) -> int { l.box.width - 2 * l.gutter }
+
+/// Produce the final elided labels before comparing the visible picture.
+pub fn fit(l: Layout, num: int, den: int, strip: window_strip.Strip) -> window_strip.Plan ! {
+    no_memory,
+} {
+    var p = window_strip.plan(strip, room(l), l.tile)
+    if p.tiles.len == 0 then return p
+    let face = letters.face(num, den) else return no_memory
+    for i in 0..p.tiles.len {
+        p.tiles[i].label = letters.fit(face, p.tiles[i].label, 0, l.tile - 2 * l.pad, false)
+    }
+    letters.end(take face)
+    p
+}
+
+/// Copy a plan into storage owned by the bar, not the allocating turn.
+pub fn remember(mut saved: window_strip.Plan, p: window_strip.Plan) {
+    (mut saved.tiles).reset()
+    for tile in p.tiles { (mut saved.tiles).push(copy tile) }
+    saved.earlier = p.earlier
+    saved.later = p.later
+}
+
+fn rect(x: int, w: int, h: int) -> far.Rect { far.Rect { x: x, y: 0, width: w, height: h } }
+
+/// The contiguous tiles share one input rectangle. Inactive gutters are passive.
+pub fn input_rects(l: Layout, p: window_strip.Plan) -> List[far.Rect] {
+    var rects = List[far.Rect]()
+    if p.tiles.len == 0 then return rects
+    if p.earlier { (mut rects).push(rect(l.box.x, l.gutter, l.box.height)) }
+    (mut rects).push(rect(l.box.x + l.gutter, p.tiles.len * l.tile, l.box.height))
+    if p.later { (mut rects).push(rect(l.box.x + l.box.width - l.gutter, l.gutter, l.box.height)) }
+    rects
+}
+
+/// Hit-test the last drawn plan at the pointer's fixed-point surface position.
+pub fn hit(l: Layout, p: window_strip.Plan, x_fixed: int, y_fixed: int) -> Hit {
+    let none = Hit { id: 0, direction: 0 }
+    if x_fixed < 0 || y_fixed < 0 || p.tiles.len == 0 then return none
+    let x = x_fixed / 256 - l.box.x
+    let y = y_fixed / 256
+    if x < 0 || x >= l.box.width || y >= l.box.height then return none
+    if x < l.gutter { return Hit { id: 0, direction: if p.earlier then -1 else 0 } }
+    if x >= l.box.width - l.gutter { return Hit { id: 0, direction: if p.later then 1 else 0 } }
+    let at = (x - l.gutter) / l.tile
+    if at >= p.tiles.len then return none
+    Hit { id: p.tiles[at].id, direction: 0 }
+}
+
+fn rgb(word: int) -> pigment.Color {
+    pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
+}
+
+fn text(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    x: int,
+    y: int,
+    value: str,
+    ink: pigment.Color,
+) {
+    let b = value.bytes()
+    letters.draw(mut image, pigment.area(image), x, y, b, 0, b.len, mut face, ink)
+}
+
+/// Draw the strip into its rectangle at the given origin (or at zero in a patch buffer).
+pub fn draw(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    l: Layout,
+    p: window_strip.Plan,
+    dark: bool,
+    origin: int,
+) {
+    let palette = theme.usual()
+    let h = l.box.height
+    let area = pigment.area(image)
+    pigment.fill(
+        mut image,
+        area,
+        pigment.rect(origin, 0, l.box.width, h),
+        rgb(theme.colour(palette, dark, theme.STRIP)),
+    )
+    let glyph_h = letters.height(face, 0)
+    if h < glyph_h then return
+    let y = (h - glyph_h) / 2
+    for i in 0..p.tiles.len {
+        let x = origin + l.gutter + i * l.tile
+        if p.tiles[i].focused {
+            pigment.fill(
+                mut image,
+                area,
+                pigment.rect(x, 0, l.tile - 1, h),
+                rgb(theme.colour(palette, dark, theme.FILL)),
+            )
+            pigment.fill(
+                mut image,
+                area,
+                pigment.rect(x + l.pad, h - 2, l.tile - 2 * l.pad, 2),
+                rgb(theme.colour(palette, dark, theme.ON_FILL)),
+            )
+        }
+        let role = if p.tiles[i].focused {
+            theme.ON_FILL
+        } else if p.tiles[i].shown {
+            theme.TEXT
+        } else {
+            theme.QUIET
+        }
+        text(
+            mut image,
+            mut face,
+            x + l.pad,
+            y,
+            p.tiles[i].label,
+            rgb(theme.colour(palette, dark, role)),
+        )
+    }
+    let ink = rgb(theme.colour(palette, dark, theme.TEXT))
+    if p.earlier { text(mut image, mut face, origin, y, "<", ink) }
+    if p.later { text(mut image, mut face, origin + l.box.width - l.gutter, y, ">", ink) }
+}
