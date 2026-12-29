@@ -53,7 +53,7 @@ pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin],
     }
     let room = right - x
     let wanted = px(248, num, den)
-    let status = if message && room > 0 {
+    let status = if message && tiles.len > 0 && room > 0 {
         bough.Box { x: x, y: y, width: if room < wanted then room else wanted, height: high }
     } else { empty }
     let strip_x = x + status.width
@@ -66,7 +66,7 @@ pub fn button(l: Layout, x_fixed: int, y_fixed: int) -> Pin {
         let x = x_fixed / 256
         let y = y_fixed / 256
         for tile in l.tiles {
-            let r = tile.box
+            let r = copy tile.box
             if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height then return copy tile.pin
         }
     }
@@ -80,7 +80,7 @@ pub fn hit(l: Layout, x_fixed: int, y_fixed: int) -> str { button(l, x_fixed, y_
 pub fn input_rects(l: Layout) -> List[far.Rect] {
     var out = List[far.Rect]()
     for tile in l.tiles {
-        let r = tile.box
+        let r = copy tile.box
         (mut out).push(far.Rect { x: r.x, y: r.y, width: r.width, height: r.height })
     }
     out
@@ -144,6 +144,7 @@ pub fn draw(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: i
 
 /// Paint the same controls into a partial buffer whose left edge is `origin`.
 pub fn draw_at(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: int, den: int, dark: bool, waiting: str, message: str, origin: int) {
+    if l.tiles.len == 0 then return
     let palette = theme.usual()
     let line = rgb(palette, dark, theme.LINE)
     let fill = rgb(palette, dark, theme.STRIP)

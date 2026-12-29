@@ -8,6 +8,10 @@ use bough_paint
 use bough_trace
 use clock
 use far
+use launch_action
+use launch_bar
+use launch_catalogue
+use launch_wire
 use pigment
 use std.env
 use std.fs
@@ -35,6 +39,7 @@ struct Picture {
     den: int,
     clock_box: bough.Box,
     strip: window_bar.Layout,
+    lane: bough.Box,
     second: int,
 }
 
@@ -47,6 +52,7 @@ struct Buffers {
     second_free: bool,
     shown: int,
     list: window_strip.Plan,
+    feedback: launch_action.View,
     list_sequence: int,
     first_sequence: int,
     second_sequence: int,
@@ -71,7 +77,9 @@ struct Bar {
     pointer_x: int,
     pointer_y: int,
     edge_press: int,
-    focus_tag: int,
+    tag: int,
+    pins: List[launch_bar.Pin],
+    launch: launch_action.State,
     next: Picture,
     buffers: Buffers,
 }
@@ -87,6 +95,7 @@ fn no_picture() -> Picture {
         den: 1,
         clock_box: bough.Box { x: 0, y: 0, width: 0, height: 0 },
         strip: window_bar.layout(0, 0, 1, 1, 0, false),
+        lane: bough.Box { x: 0, y: 0, width: 0, height: 0 },
         second: 0,
     }
 }
@@ -95,7 +104,7 @@ fn no_file() -> far.SharedFile {
     far.SharedFile { file: fs.File { fd: -1 }, size: 0, band: List[byte]() }
 }
 
-fn blank() -> Bar {
+fn blank(pins: List[launch_bar.Pin]) -> Bar {
     Bar {
         outputs: List[Output](),
         on: 0,
@@ -113,7 +122,9 @@ fn blank() -> Bar {
         pointer_x: 0,
         pointer_y: 0,
         edge_press: 0,
-        focus_tag: 0,
+        tag: 0,
+        pins: copy pins,
+        launch: launch_action.new(),
         next: no_picture(),
         buffers: Buffers {
             picture: no_picture(),
@@ -128,6 +139,7 @@ fn blank() -> Bar {
                 earlier: false,
                 later: false,
             },
+            feedback: launch_action.View { waiting: "", message: "" },
             list_sequence: 0,
             first_sequence: 0,
             second_sequence: 0,
@@ -185,6 +197,7 @@ fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
     bar.pointer = 0
     bar.edge_press = 0
     window_strip.press(mut bar.windows, 0)
+    launch_action.cancel(mut bar.launch)
     if bar.buffers.first_id == 0 then return true
     let first = far.BufferId { id: bar.buffers.first_id }
     let second = far.BufferId { id: bar.buffers.second_id }
@@ -282,7 +295,13 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
         box.x,
         bar.has_windows && two,
     )
-    let second = if box.width > 0 || list_layout.box.width > 0 then offset else 0
+    let pins = if two {
+        launch_bar.layout(got.width, got.height, got.scale_num, got.scale_den, box.x, bar.pins, false).tiles.len
+    } else { 0 }
+    let lane = if pins > 0 {
+        launch_bar.lane(got.width, got.height, got.scale_num, got.scale_den, box.x)
+    } else { copy list_layout.box }
+    let second = if box.width > 0 || lane.width > 0 then offset else 0
     let size = if second + frame > base then second + frame else base
     let p = far.desk_make_pool(mut c.client, far.root_desk(c.client), size)
     if p.id == 0 then return false
@@ -296,6 +315,7 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
         den: got.scale_den,
         clock_box: box,
         strip: list_layout,
+        lane: lane,
         second: second,
     }
     true
@@ -307,17 +327,40 @@ fn refresh_clock(mut c: clock.Clock) {
     let _ = clock.refresh(mut c, clock.system_sample(wall, mono), true)
 }
 
-fn paint(p: Picture, dark: bool, label: str, windows: window_strip.Plan) -> List[u32] ! {
-    no_memory,
-} {
+fn pin_layout(p: Picture, pins: List[launch_bar.Pin], feedback: launch_action.View) -> launch_bar.Layout {
+    let ready = if p.second == 0 then List[launch_bar.Pin]() else copy pins
+    launch_bar.layout(p.width, p.height, p.num, p.den, p.clock_box.x, ready, feedback.message != "")
+}
+
+fn title_layout(p: Picture, pins: launch_bar.Layout) -> window_bar.Layout {
+    if pins.tiles.len == 0 then return copy p.strip
+    window_bar.layout_from(p.width, p.height, p.num, p.den, p.clock_box.x, pins.strip_x, p.strip.box.width > 0)
+}
+
+fn input_rects(pins: launch_bar.Layout, strip: window_bar.Layout, windows: window_strip.Plan) -> List[far.Rect] {
+    var rects = launch_bar.input_rects(pins)
+    for rect in window_bar.input_rects(strip, windows) { (mut rects).push(copy rect) }
+    rects
+}
+
+fn paint(
+    p: Picture,
+    dark: bool,
+    label: str,
+    pins: launch_bar.Layout,
+    strip: window_bar.Layout,
+    windows: window_strip.Plan,
+    feedback: launch_action.View,
+) -> List[u32] ! {no_memory} {
     var face = letters.face(p.num, p.den) else return no_memory
     var image = pigment.bitmap(p.width, p.height, pigment.BGRX) else {
         letters.end(take face)
         return no_memory
     }
     bough_paint.base(mut image, mut face, p.width, p.height, p.num, p.den, p.clock_box, dark, label)
-    if p.strip.box.width > 0 {
-        window_bar.draw(mut image, mut face, p.strip, windows, dark, p.strip.box.x)
+    launch_bar.draw(mut image, mut face, pins, p.num, p.den, dark, feedback.waiting, feedback.message)
+    if strip.box.width > 0 {
+        window_bar.draw(mut image, mut face, strip, windows, dark, strip.box.x)
     }
     let pixels = bough_paint.words(image, p.width, p.height)
     pigment.end_bitmap(take image)
@@ -368,6 +411,7 @@ fn keep_picture(
     out.picture.strip.tile = p.strip.tile
     out.picture.strip.gutter = p.strip.gutter
     out.picture.strip.pad = p.strip.pad
+    out.picture.lane = copy p.lane
     out.picture.second = p.second
     out.first_id = front
     out.second_id = back
@@ -386,8 +430,11 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     let p = copy bar.next
     if p.clock_box.width > 0 { refresh_clock(mut bar.watch) }
     let label = clock.label(bar.watch)
-    let windows = window_bar.fit(p.strip, p.num, p.den, bar.windows) else |_| return false
-    let pixels = paint(p, bar.dark, label, windows) else |_| return false
+    let feedback = launch_action.view(bar.launch)
+    let pins = pin_layout(p, bar.pins, feedback)
+    let strip = title_layout(p, pins)
+    let windows = window_bar.fit(strip, p.num, p.den, bar.windows) else |_| return false
+    let pixels = paint(p, bar.dark, label, pins, strip, windows, feedback) else |_| return false
     var file = far.open_memory(got.memory, p.bytes) else |_| return false
     let image = far.Image { offset: 0, stride: p.width * 4, width: p.width, height: p.height }
     var okay = true
@@ -422,7 +469,7 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     if !far.surface_accept(mut c.client, surface, p.serial) then return false
     if !far.surface_attach(mut c.client, surface, buf) then return false
     if !far.surface_damage(mut c.client, surface, [whole]) then return false
-    if !far.surface_input(mut c.client, surface, false, window_bar.input_rects(p.strip, windows)) then return false
+    if !far.surface_input(mut c.client, surface, false, input_rects(pins, strip, windows)) then return false
     if !far.surface_commit(mut c.client, surface) then return false
     if p.second == 0 {
         far.close_memory(take file)
@@ -442,18 +489,30 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     bar.next.pool = 0
     keep_picture(mut bar.buffers, take file, p, buf.id, back.id, clock.label_key(bar.watch))
     window_bar.remember(mut bar.buffers.list, windows)
+    bar.buffers.feedback = copy feedback
     bar.windows_dirty = false
     true
 }
 
-fn strip_pixels(p: Picture, dark: bool, windows: window_strip.Plan) -> List[u32] ! {no_memory} {
+fn strip_pixels(
+    p: Picture,
+    dark: bool,
+    pins: launch_bar.Layout,
+    strip: window_bar.Layout,
+    windows: window_strip.Plan,
+    feedback: launch_action.View,
+) -> List[u32] ! {no_memory} {
     var face = letters.face(p.num, p.den) else return no_memory
-    let area = copy p.strip.box
+    let area = copy p.lane
     var image = pigment.bitmap(area.width, area.height, pigment.BGRX) else {
         letters.end(take face)
         return no_memory
     }
-    window_bar.draw(mut image, mut face, p.strip, windows, dark, 0)
+    bough_paint.clear_band(mut image, area.width, area.height, dark)
+    launch_bar.draw_at(mut image, mut face, pins, p.num, p.den, dark, feedback.waiting, feedback.message, area.x)
+    if strip.box.width > 0 {
+        window_bar.draw(mut image, mut face, strip, windows, dark, strip.box.x - area.x)
+    }
     let pixels = bough_paint.words(image, area.width, area.height)
     pigment.end_bitmap(take image)
     letters.end(take face)
@@ -487,12 +546,16 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     let use_first = bar.buffers.first_free
     if !use_first && !bar.buffers.second_free then return 0
     let p = copy bar.buffers.picture
+    let feedback = launch_action.view(bar.launch)
+    let pins = pin_layout(p, bar.pins, feedback)
+    let strip = title_layout(p, pins)
+    let feedback_changed = bar.buffers.feedback.waiting != feedback.waiting || bar.buffers.feedback.message != feedback.message
     let windows = if bar.windows_dirty {
-        window_bar.fit(p.strip, p.num, p.den, bar.windows) else |_| return -1
+        window_bar.fit(strip, p.num, p.den, bar.windows) else |_| return -1
     } else {
         copy bar.buffers.list
     }
-    let list_changed = !window_strip.same_picture(bar.buffers.list, windows)
+    let list_changed = p.lane.width > 0 && (feedback_changed || !window_strip.same_picture(bar.buffers.list, windows))
     if !clock_changed && !list_changed {
         // The title and focus mark can be identical when only an ID changes.
         window_bar.remember(mut bar.buffers.list, windows)
@@ -507,9 +570,9 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
         let pixels = clock_pixels(p, bar.dark, clock.label(bar.watch)) else |_| return -1
         if !write_part(mut bar.buffers.file, p.width, base, p.clock_box, pixels) then return -1
     }
-    if old_sequence != sequence && p.strip.box.width > 0 {
-        let pixels = strip_pixels(p, bar.dark, windows) else |_| return -1
-        if !write_part(mut bar.buffers.file, p.width, base, p.strip.box, pixels) then return -1
+    if old_sequence != sequence && p.lane.width > 0 {
+        let pixels = strip_pixels(p, bar.dark, pins, strip, windows, feedback) else |_| return -1
+        if !write_part(mut bar.buffers.file, p.width, base, p.lane, pixels) then return -1
     }
     let id = if use_first then bar.buffers.first_id else bar.buffers.second_id
     let surface = far.SurfaceId { id: bar.surface }
@@ -519,9 +582,9 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
         (mut damage).push(far.Rect { x: r.x, y: r.y, width: r.width, height: r.height })
     }
     if list_changed {
-        let r = copy p.strip.box
+        let r = copy p.lane
         (mut damage).push(far.Rect { x: r.x, y: r.y, width: r.width, height: r.height })
-        if !far.surface_input(mut c.client, surface, false, window_bar.input_rects(p.strip, windows)) then return -1
+        if !far.surface_input(mut c.client, surface, false, input_rects(pins, strip, windows)) then return -1
     }
     if !far.surface_attach(mut c.client, surface, far.BufferId { id: id }) then return -1
     if !far.surface_damage(mut c.client, surface, damage) then return -1
@@ -537,6 +600,7 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     }
     bar.buffers.shown = key
     bar.buffers.list_sequence = sequence
+    bar.buffers.feedback = copy feedback
     window_bar.remember(mut bar.buffers.list, windows)
     bar.windows_dirty = false
     (if clock_changed then 1 else 0) | (if list_changed then 2 else 0)
@@ -544,22 +608,32 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
 
 fn window_kinds() -> int { far.KINDS_WINDOWS | far.KINDS_TITLES | far.KINDS_FOCUS }
 
+fn next_tag(bar: Bar) -> int { if bar.tag == 4294967295 then 1 else bar.tag + 1 }
+
 fn focus_window(mut c: far.Connection, mut bar: Bar, id: u64) -> bool {
     let root = far.root_control(c.client)
     let steps = far.control_make_steps(mut c.client, root)
     if steps.id == 0 || !far.steps_focus_window(mut c.client, steps, id) then return false
-    bar.focus_tag = if bar.focus_tag == 4294967295 then 1 else bar.focus_tag + 1
-    far.control_run(mut c.client, root, steps, bar.focus_tag) && far.steps_end(mut c.client, steps)
+    bar.tag = next_tag(bar)
+    far.control_run(mut c.client, root, steps, bar.tag) && far.steps_end(mut c.client, steps)
+}
+
+fn live_pins(bar: Bar) -> launch_bar.Layout {
+    pin_layout(bar.buffers.picture, bar.pins, bar.buffers.feedback)
+}
+
+fn live_strip(bar: Bar) -> window_bar.Layout {
+    title_layout(bar.buffers.picture, live_pins(bar))
 }
 
 fn scroll_windows(mut bar: Bar, direction: int) {
-    let l = copy bar.buffers.picture.strip
+    let l = live_strip(bar)
     window_strip.scroll(mut bar.windows, window_bar.room(l), l.tile, direction)
     bar.windows_dirty = true
 }
 
 fn point_of(bar: Bar) -> window_bar.Hit {
-    window_bar.hit(bar.buffers.picture.strip, bar.buffers.list, bar.pointer_x, bar.pointer_y)
+    window_bar.hit(live_strip(bar), bar.buffers.list, bar.pointer_x, bar.pointer_y)
 }
 
 fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
@@ -573,22 +647,34 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         bar.pointer = 0
         bar.edge_press = 0
         window_strip.press(mut bar.windows, 0)
+        launch_action.cancel(mut bar.launch)
     } else if bar.pointer != 0 && e.object == bar.pointer {
         if e.kind == far.POINTER_MOTION {
             let p = far.as_pointer_motion(e) else |_| return false
             bar.pointer_x = p.x
             bar.pointer_y = p.y
+            let unit = launch_bar.hit(live_pins(bar), p.x, p.y)
+            launch_action.motion(mut bar.launch, unit)
         } else if e.kind == far.POINTER_BUTTON {
             let p = far.as_pointer_button(e) else |_| return false
             if p.button != 0 then return true
             let target = point_of(bar)
+            let pin = launch_bar.button(live_pins(bar), bar.pointer_x, bar.pointer_y)
             if p.down {
+                launch_action.press(mut bar.launch, pin.unit)
                 window_strip.press(mut bar.windows, target.id)
                 bar.edge_press = target.direction
             } else {
                 let id = window_strip.release(mut bar.windows, target.id)
                 let edge = bar.edge_press
                 bar.edge_press = 0
+                let tag = next_tag(bar)
+                let unit = launch_action.release(mut bar.launch, pin.unit, pin.label, tag)
+                if unit != "" {
+                    bar.tag = tag
+                    bar.windows_dirty = true
+                    return launch_wire.request(mut c.client, unit, tag)
+                }
                 if id != 0 then return focus_window(mut c, mut bar, id)
                 if edge != 0 && edge == target.direction { scroll_windows(mut bar, edge) }
             }
@@ -614,6 +700,15 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
 }
 
 fn window_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
+    if e.kind == far.CONTROL_RAN || e.kind == far.CONTROL_STARTED {
+        // Window focus comes from the watcher, not a command receipt.
+        if bar.pins.len == 0 then return true
+        let before = launch_action.view(bar.launch)
+        if !launch_wire.reply(mut bar.launch, e, time.monotonic_ns() / 1000000) then return false
+        let after = launch_action.view(bar.launch)
+        if before.waiting != after.waiting || before.message != after.message { bar.windows_dirty = true }
+        return true
+    }
     if !bar.has_windows then return true
     if e.kind == far.CONTROL_WINDOW {
         let got = far.as_control_window(e) else |_| return false
@@ -634,10 +729,6 @@ fn window_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         } else {
             window_strip.lost(mut bar.windows)
         }
-    } else if e.kind == far.CONTROL_RAN {
-        // The server's focused event, not the result of our request, marks the tile.
-        let _answer = far.as_control_ran(e) else |_| return false
-        return true
     } else {
         return pointer_event(mut c, mut bar, e)
     }
@@ -687,19 +778,43 @@ fn commit_updates(mut c: far.Connection, mut bar: Bar, mut r: bough_trace.Record
         bough_trace.stamp(mut r, "clock-commit", box.width, box.height) else |_| return 6
     }
     if drew & 2 != 0 {
-        let box = copy bar.buffers.picture.strip.box
+        let box = copy bar.buffers.picture.lane
         bough_trace.stamp(mut r, "list-commit", box.width, box.height) else |_| return 6
     }
     0
 }
 
-fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
+fn next_deadline(bar: Bar) -> int {
+    let tick = clock.deadline(bar.watch)
+    let done = launch_action.deadline(bar.launch)
+    if done >= 0 && (tick < 0 || done < tick) then done else tick
+}
+
+fn expire_feedback(mut bar: Bar) {
+    let due = launch_action.deadline(bar.launch)
+    if due < 0 then return
+    let now = time.monotonic_ns() / 1000000
+    if now < due then return
+    launch_action.expire(mut bar.launch, now)
+    bar.windows_dirty = true
+}
+
+fn successful_start(bar: Bar, e: far.Event) -> bool {
+    if e.kind != far.CONTROL_STARTED then return false
+    let got = far.as_control_started(e) else |_| return false
+    got.result == far.START_RESULT_STARTED && launch_action.accepts(bar.launch, got.tag)
+}
+
+fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) -> int {
     if far.root_shell(c.client).id == 0 {
         print("canopy: the server did not grant the shell group")
         return 4
     }
-    var bar = blank()
     let control = far.root_control(c.client)
+    let pins = if control.id == 0 { List[launch_bar.Pin]() } else {
+        launch_catalogue.offered(launch_catalogue.load(directory), true)
+    }
+    var bar = blank(pins)
     if control.id != 0 {
         if !far.control_watch(mut c.client, control, window_kinds()) then return 5
         bar.has_windows = true
@@ -709,13 +824,15 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
             let e = bough_trace.next_before(
                 mut c,
                 mut r,
-                clock.deadline(bar.watch),
+                next_deadline(bar),
             ) else |e| match e {
                 trace_failed => { return 6 },
                 closed => { return 0 },
             }
+            expire_feedback(mut bar)
             if e.kind == far.NOTHING {
-                refresh_clock(mut bar.watch)
+                let clock_due = clock.deadline(bar.watch)
+                if clock_due >= 0 && time.monotonic_ns() / 1000000 >= clock_due { refresh_clock(mut bar.watch) }
                 let status = commit_updates(mut c, mut bar, mut r)
                 if status != 0 then return status
                 continue
@@ -739,11 +856,13 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
             let drew = e.kind == far.POOL_READY && bar.next.pool != 0 && e.object == bar.next.pool
             let w = bar.next.width
             let h = bar.next.height
+            let started = successful_start(bar, e)
             if e.kind == far.LINK_FAULT || !update(mut c, mut bar, e) {
                 print("canopy: could not place or draw the bar")
                 return 5
             }
             if drew { bough_trace.stamp(mut r, "commit", w, h) else |_| return 6 }
+            if started { bough_trace.stamp(mut r, "launch-started", 0, 0) else |_| return 6 }
             let status = commit_updates(mut c, mut bar, mut r)
             if status != 0 then return status
         }
@@ -751,6 +870,14 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
 }
 
 fn main() -> int {
+    let args = env.args()
+    let directory = if args.len == 0 { launch_catalogue.INSTALLED } else {
+        if args.len != 2 || args[0] != "--catalogue" || !args[1].starts_with("/") {
+            print("usage: canopy [--catalogue DIRECTORY]")
+            return 2
+        }
+        copy args[1]
+    }
     var trace = bough_trace.open() else |_| {
         print("canopy: could not open the first-light trace")
         return 6
@@ -760,7 +887,7 @@ fn main() -> int {
         let _ = bough_trace.close(take trace, false)
         return 3
     }
-    let status = listen(mut c, mut trace)
+    let status = listen(mut c, mut trace, directory)
     far.close(take c)
     if !bough_trace.close(take trace, status == 0) then return 6
     status

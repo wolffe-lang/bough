@@ -97,7 +97,7 @@ pub fn started(mut state: State, tag: int, result: int, now: int) {
 
 /// Return the status text and any waiting button.
 pub fn view(state: State) -> View {
-    let label = state.label
+    let label = copy state.label
     if state.phase == WAITING {
         return View { waiting: copy state.unit, message: "Starting {label}..." }
     }

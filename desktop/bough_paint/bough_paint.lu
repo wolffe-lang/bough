@@ -80,6 +80,12 @@ pub fn base(
     }
 }
 
+/// Fill a patch with the solid face of the bar.
+pub fn clear_band(mut image: pigment.Bitmap, w: int, h: int, dark: bool) {
+    let palette = theme.usual()
+    pigment.fill(mut image, pigment.area(image), pigment.rect(0, 0, w, h), rgb(theme.colour(palette, dark, theme.STRIP)))
+}
+
 /// Redraw only the clock rectangle in a patch buffer.
 pub fn clock_patch(mut image: pigment.Bitmap, mut face: letters.Face, w: int, h: int, dark: bool, label: str) {
     let palette = theme.usual()
