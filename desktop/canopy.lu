@@ -52,7 +52,8 @@ struct Buffers {
     second_free: bool,
     shown: int,
     list: window_strip.Plan,
-    feedback: launch_action.View,
+    feedback_key: int,
+    feedback_message: bool,
     list_sequence: int,
     first_sequence: int,
     second_sequence: int,
@@ -139,7 +140,8 @@ fn blank(pins: List[launch_bar.Pin]) -> Bar {
                 earlier: false,
                 later: false,
             },
-            feedback: launch_action.View { waiting: "", message: "" },
+            feedback_key: 0,
+            feedback_message: false,
             list_sequence: 0,
             first_sequence: 0,
             second_sequence: 0,
@@ -327,9 +329,9 @@ fn refresh_clock(mut c: clock.Clock) {
     let _ = clock.refresh(mut c, clock.system_sample(wall, mono), true)
 }
 
-fn pin_layout(p: Picture, pins: List[launch_bar.Pin], feedback: launch_action.View) -> launch_bar.Layout {
+fn pin_layout(p: Picture, pins: List[launch_bar.Pin], message: bool) -> launch_bar.Layout {
     let ready = if p.second == 0 then List[launch_bar.Pin]() else copy pins
-    launch_bar.layout(p.width, p.height, p.num, p.den, p.clock_box.x, ready, feedback.message != "")
+    launch_bar.layout(p.width, p.height, p.num, p.den, p.clock_box.x, ready, message)
 }
 
 fn title_layout(p: Picture, pins: launch_bar.Layout) -> window_bar.Layout {
@@ -411,7 +413,10 @@ fn keep_picture(
     out.picture.strip.tile = p.strip.tile
     out.picture.strip.gutter = p.strip.gutter
     out.picture.strip.pad = p.strip.pad
-    out.picture.lane = copy p.lane
+    out.picture.lane.x = p.lane.x
+    out.picture.lane.y = p.lane.y
+    out.picture.lane.width = p.lane.width
+    out.picture.lane.height = p.lane.height
     out.picture.second = p.second
     out.first_id = front
     out.second_id = back
@@ -431,7 +436,7 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     if p.clock_box.width > 0 { refresh_clock(mut bar.watch) }
     let label = clock.label(bar.watch)
     let feedback = launch_action.view(bar.launch)
-    let pins = pin_layout(p, bar.pins, feedback)
+    let pins = pin_layout(p, bar.pins, feedback.message != "")
     let strip = title_layout(p, pins)
     let windows = window_bar.fit(strip, p.num, p.den, bar.windows) else |_| return false
     let pixels = paint(p, bar.dark, label, pins, strip, windows, feedback) else |_| return false
@@ -489,7 +494,8 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     bar.next.pool = 0
     keep_picture(mut bar.buffers, take file, p, buf.id, back.id, clock.label_key(bar.watch))
     window_bar.remember(mut bar.buffers.list, windows)
-    bar.buffers.feedback = copy feedback
+    bar.buffers.feedback_key = launch_action.revision(bar.launch)
+    bar.buffers.feedback_message = feedback.message != ""
     bar.windows_dirty = false
     true
 }
@@ -547,9 +553,9 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     if !use_first && !bar.buffers.second_free then return 0
     let p = copy bar.buffers.picture
     let feedback = launch_action.view(bar.launch)
-    let pins = pin_layout(p, bar.pins, feedback)
+    let pins = pin_layout(p, bar.pins, feedback.message != "")
     let strip = title_layout(p, pins)
-    let feedback_changed = bar.buffers.feedback.waiting != feedback.waiting || bar.buffers.feedback.message != feedback.message
+    let feedback_changed = bar.buffers.feedback_key != launch_action.revision(bar.launch)
     let windows = if bar.windows_dirty {
         window_bar.fit(strip, p.num, p.den, bar.windows) else |_| return -1
     } else {
@@ -600,7 +606,8 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     }
     bar.buffers.shown = key
     bar.buffers.list_sequence = sequence
-    bar.buffers.feedback = copy feedback
+    bar.buffers.feedback_key = launch_action.revision(bar.launch)
+    bar.buffers.feedback_message = feedback.message != ""
     window_bar.remember(mut bar.buffers.list, windows)
     bar.windows_dirty = false
     (if clock_changed then 1 else 0) | (if list_changed then 2 else 0)
@@ -619,7 +626,7 @@ fn focus_window(mut c: far.Connection, mut bar: Bar, id: u64) -> bool {
 }
 
 fn live_pins(bar: Bar) -> launch_bar.Layout {
-    pin_layout(bar.buffers.picture, bar.pins, bar.buffers.feedback)
+    pin_layout(bar.buffers.picture, bar.pins, bar.buffers.feedback_message)
 }
 
 fn live_strip(bar: Bar) -> window_bar.Layout {
@@ -703,10 +710,9 @@ fn window_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     if e.kind == far.CONTROL_RAN || e.kind == far.CONTROL_STARTED {
         // Window focus comes from the watcher, not a command receipt.
         if bar.pins.len == 0 then return true
-        let before = launch_action.view(bar.launch)
+        let before = launch_action.revision(bar.launch)
         if !launch_wire.reply(mut bar.launch, e, time.monotonic_ns() / 1000000) then return false
-        let after = launch_action.view(bar.launch)
-        if before.waiting != after.waiting || before.message != after.message { bar.windows_dirty = true }
+        if before != launch_action.revision(bar.launch) { bar.windows_dirty = true }
         return true
     }
     if !bar.has_windows then return true
