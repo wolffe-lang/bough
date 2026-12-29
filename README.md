@@ -1,6 +1,6 @@
 # Bough
 
-Bough is Aurora’s top panel, built in Wolf on Horizon’s shell protocol. This first slice is a passive bar on the primary output. It reserves its top edge, paints with the shared palette and text renderer, and takes neither keyboard focus nor pointer input. The test client acts as Canopy’s shell for a headless session; it is not a second production shell process.
+Bough is Aurora’s top panel, built in Wolf on Horizon’s shell protocol. It reserves the top edge of the primary output, paints with the shared palette and text renderer, and never takes keyboard focus. Clickable window titles and offered program buttons take pointer input only inside their drawn bounds. The test client acts as Canopy’s shell for a headless session; it is not a second production shell process.
 
 ## Build and check
 
@@ -12,7 +12,7 @@ tools/test
 
 `horizon.rev` pins the public Horizon checkout. The toolchain file pins Wolf, its standard library, the interpreter, and Pigment; Horizon carries the text and palette code at that revision. `tools/fetch-deps` checks those pins. An already staged copy of the pinned toolchain can be supplied with `BOUGH_TOOLCHAIN`; the tools still check its compiler version and library revisions. The default is to fetch and verify the pinned releases.
 
-`tools/test` runs the native geometry, placement, recorded-event and trace-parser rows. To include the headless witness, build its two fixture programs with `tools/build --witness` and run `tools/test --headless`. It uses a scratch session, waits for a visible 1024×32 bar on a 1024×769 output, checks the 1024×737 work area through the ordinary window’s 678×447 content, and verifies that clicking the bar leaves typed text with that window. The opt-in recorder checks that no keyboard event also arrived at the passive bar. The Linux and macOS CI jobs run these checks.
+`tools/test` runs native geometry, placement, wire, state, and trace-parser rows. For headless checks, build the two fixture programs with `tools/build --witness` and run `tools/test --headless`. The scratch session checks the 1024×32 bar, its 1024×737 work area through the ordinary window’s 678×447 content, and that the ordinary window still receives typing after bar clicks. Launcher rows also check that a missing manager is reported without taking keyboard focus or leaving a timer running. The opt-in trace verifies that no keyboard event went to Bough. The Linux and macOS CI jobs run these checks.
 
 On Linux, `tools/build --static` links `target/static/canopy` for the PAX image. It checks the ELF program headers, refuses an interpreter segment, and reports the file size in bytes. This checks the executable’s form, not that it runs on PAX.
 
@@ -28,7 +28,13 @@ A fullscreen window can cover Bough, but Horizon does not yet tell a passive bar
 
 The optional `desktop/first_light/run.py --idle on|off` witness takes the three built programs, a scratch directory, and the pinned Horizon judge via `--judge` and a fresh `--report` directory. It records ten quiet minutes and separates timer wakes from protocol-driven wakes. With the clock on, the strict check requires one timer return and one clock-only commit per minute and no other self-caused wakes. Linux supplies the budget verdict; macOS reports correctness and diagnostics only.
 
-Clock-on idle and PAX remain unmeasured. The launcher, controls, installed-app enumeration, and PAX session wiring are not included.
+Clock-on idle and PAX remain unmeasured.
+
+## Program buttons
+
+Bough shows Hollow and Glade in that order when the session offers their units. Canopy reads the `.aurora-app` descriptors in `/usr/share/aurora/apps` once at startup. `canopy --catalogue DIRECTORY` selects an explicit fixture directory. An image must install those descriptors together with a launch-capable Horizon server and its session manager; a session with no catalogue displays no program buttons.
+
+Press and release the same button to ask the manager to start that program. The waiting mark means the request was accepted, not that it started. A matching completion clears it; a failure leaves a brief message without taking focus. The launcher does not run commands itself, retry starts, or poll the catalogue. A successful start does not promise a window. A searchable app list and installed-app discovery are not included.
 
 ## Licence
 
