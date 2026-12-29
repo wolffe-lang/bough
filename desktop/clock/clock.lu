@@ -1,0 +1,44 @@
+//! The minute clock's timer and visible text.
+
+use bough
+
+/// A wall clock sample, the corresponding monotonic time and its civil label.
+pub struct Sample {
+    pub wall_ms: int,
+    pub monotonic_ms: int,
+    pub hour: int,
+    pub minute: int,
+    pub local: bool,
+}
+
+/// Clock presentation state.
+pub struct Clock {
+    text: str,
+    due: int,
+}
+
+/// Make an inactive clock.
+pub fn new() -> Clock {
+    Clock { text: "", due: -1 }
+}
+
+/// The next monotonic millisecond deadline, or -1 when disabled.
+pub fn deadline(c: Clock) -> int {
+    c.due
+}
+
+/// The label to show, or an empty string when inactive.
+pub fn label(c: Clock) -> str {
+    copy c.text
+}
+
+/// Update the visible label and next deadline; true if the label changed.
+pub fn refresh(mut c: Clock, _now: Sample, _active: bool) -> bool {
+    c.due = -1
+    false
+}
+
+/// A rectangle for the widest clock label, or an empty rectangle if it cannot fit.
+pub fn box(_width: int, _height: int, _num: int, _den: int, _ink_w: int, _ink_h: int) -> bough.Box {
+    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+}
