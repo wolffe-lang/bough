@@ -5,7 +5,8 @@ import re
 
 MINUTE_MS = 60_000
 MINUTES = 10
-COUNTERS = {"protocol", "other", "external"}
+COUNTERS = {"protocol", "other", "external", "timer"}
+COMMITS = {"commit": "other_commits", "clock-commit": "clock_commits"}
 
 
 def first_light(lines):
@@ -34,6 +35,8 @@ def first_light(lines):
             if not saw_picture and (w, h) != (1024, 32):
                 raise ValueError("the first Bough picture was not 1024x32")
             saw_picture = True
+        elif kind == "clock-commit" and saw_picture and 0 < w < 1024 and 0 < h < 32:
+            pass
         elif kind in COUNTERS and w == h == 0:
             pass
         elif kind == "end" and w == h == 0:
@@ -59,6 +62,6 @@ def observation(lines, pid, begin):
     for wall, kind in records:
         minute = (wall - begin) // MINUTE_MS
         if 0 <= minute < MINUTES and kind != "end":
-            key = "other_commits" if kind == "commit" else kind
+            key = COMMITS.get(kind, kind)
             counters[minute][key] += 1
     return counters

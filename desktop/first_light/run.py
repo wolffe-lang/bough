@@ -24,15 +24,15 @@ def read(path):
     return []
 
 
-def wait_for_panel(server, log):
+def wait_for_stage(server, log, stage):
     until = time.monotonic() + 25
     while time.monotonic() < until:
-        if EXPECTED[0] in read(log):
+        if stage in read(log):
             return
         if server.poll() is not None:
-            raise ValueError(f"Horizon exited before showing the bar: {server.returncode}")
+            raise ValueError(f"Horizon exited before {stage}: {server.returncode}")
         time.sleep(0.05)
-    raise ValueError("no visible bar")
+    raise ValueError(f"timed out waiting for {stage}")
 
 
 def wait_for_trace(path):
@@ -78,19 +78,32 @@ def run(args, work):
     trace = work / "bough.events"
     stdout = work / "horizon.stdout"
     stderr = work / "horizon.stderr"
-    env = dict(os.environ, HOME=str(home), SHELL="/bin/sh", LC_ALL="C", CANOPY_FIRST_LIGHT_TRACE=str(trace))
+    env = dict(os.environ, HOME=str(home), SHELL="/bin/sh", LC_ALL="C", CANOPY_FIRST_LIGHT_TRACE=str(trace),
+               CANOPY_CLOCK=args.idle if args.idle else "on")
     env.pop("HORIZON_FD", None)
     env.pop("HORIZON_SOCKET", None)
-    cmd = [str(args.server.resolve()), "--screen", "1024x769", "--scenario", str(HERE / "scenario.txt"),
+    scenario = HERE / "scenario.txt"
+    if args.idle:
+        long_run = work / "clock.scenario"
+        long_run.write_text(scenario.read_text(encoding="utf-8") + "pause 700000\nwait shell 1\n", encoding="utf-8")
+        scenario = long_run
+    cmd = [str(args.server.resolve()), "--screen", "1024x769", "--scenario", str(scenario),
            "--shell", canopy, str(link), "--", sys.executable, "-I", "-B", str(HERE / "gate.py"),
            str(gate), str(args.ordinary.resolve())]
     with stdout.open("x", encoding="utf-8") as o, stderr.open("x", encoding="utf-8") as e:
         server = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=o, stderr=e)
         failed = True
         try:
-            wait_for_panel(server, stdout)
+            wait_for_stage(server, stdout, EXPECTED[0])
             gate.touch(exist_ok=False)
-            if server.wait(timeout=30) != 0:
+            capture = None
+            if args.idle:
+                wait_for_stage(server, stdout, EXPECTED[-1])
+                idle_spec = importlib.util.spec_from_file_location("bough_idle", HERE / "idle.py")
+                sampler = importlib.util.module_from_spec(idle_spec)
+                idle_spec.loader.exec_module(sampler)
+                capture = sampler.gather(server, trace)
+            if server.wait(timeout=130 if args.idle else 30) != 0:
                 raise ValueError(f"Horizon scenario exited {server.returncode}")
             seen = [line for line in read(stdout) if line.startswith("BOUGH first-light ")]
             if seen != EXPECTED:
@@ -98,7 +111,13 @@ def run(args, work):
             spec = importlib.util.spec_from_file_location("bough_trace", HERE / "trace.py")
             reader = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(reader)
-            reader.first_light(wait_for_trace(trace))
+            lines = wait_for_trace(trace)
+            reader.first_light(lines)
+            if args.idle:
+                args.report.mkdir(parents=True, exist_ok=False)
+                for path in (stdout, stderr, trace):
+                    (args.report / path.name).write_bytes(path.read_bytes())
+                sampler.judge(capture, lines, args.judge, args.idle == "on", args.report)
             failed = False
         finally:
             try:
@@ -114,7 +133,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("server", "canopy", "ordinary", "scratch"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--idle", choices=("on", "off"))
+    parser.add_argument("--judge", type=Path, help="pinned Horizon idle judge")
+    parser.add_argument("--report", type=Path, help="fresh output directory for an idle comparison")
     args = parser.parse_args()
+    if args.idle and (args.judge is None or args.report is None):
+        parser.error("--idle also needs --judge and --report")
     try:
         with tempfile.TemporaryDirectory(prefix="b-", dir=args.scratch.resolve()) as work:
             run(args, Path(work))
