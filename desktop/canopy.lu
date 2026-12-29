@@ -862,10 +862,15 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
             let h = bar.next.height
             let started = successful_start(bar, e)
             let prior_tag = bar.tag
+            let prior_pointer = bar.pointer
             if e.kind == far.LINK_FAULT || !update(mut c, mut bar, e) {
                 print("canopy: could not place or draw the bar")
                 return 5
             }
+            let traced_pointer = if e.kind == far.POINTER_LEAVE || e.kind == far.POINTER_GONE {
+                prior_pointer
+            } else { bar.pointer }
+            bough_trace.pointer(mut r, e, traced_pointer, bar.pointer_x, bar.pointer_y) else |_| return 6
             if drew { bough_trace.stamp(mut r, "commit", w, h) else |_| return 6 }
             if bar.tag != prior_tag && launch_action.sent(bar.launch, bar.tag) {
                 bough_trace.stamp(mut r, "launch-request", 0, 0) else |_| return 6

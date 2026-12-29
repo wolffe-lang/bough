@@ -31,6 +31,26 @@ pub fn stamp(mut r: Recorder, kind: str, width: int, height: int) -> () ! {trace
     fs.write(mut r.file, "{wall} {mono} {kind} {width} {height}\n") else return trace_failed
 }
 
+/// Record the bar's signed fixed-point position on pointer events. A button
+/// event has no position of its own; its coordinates are the last delivered position.
+pub fn pointer(mut r: Recorder, event: far.Event, object: int, x: int, y: int) -> () ! {trace_failed} {
+    if !r.active || object == 0 || event.object != object then return
+    if event.kind == far.POINTER_BUTTON {
+        let button = far.as_pointer_button(event) else return trace_failed
+        if button.button == 0 {
+            stamp(mut r, if button.down then "pointer-press" else "pointer-release", x, y)?
+        }
+    } else if event.kind == far.POINTER_MOTION {
+        stamp(mut r, "pointer-motion", x, y)?
+    } else if event.kind == far.POINTER_ENTER {
+        stamp(mut r, "pointer-enter", x, y)?
+    } else if event.kind == far.POINTER_LEAVE {
+        stamp(mut r, "pointer-leave", x, y)?
+    } else if event.kind == far.POINTER_GONE {
+        stamp(mut r, "pointer-gone", x, y)?
+    }
+}
+
 /// Why the connection could not provide another event for the witness.
 pub error WaitError = {closed, trace_failed}
 
