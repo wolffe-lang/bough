@@ -1,0 +1,8 @@
+//! Launch messages on Bough's existing commands connection.
+
+use far
+use launch_action
+
+pub fn request(mut _client: far.Client, _unit: str, _tag: int) -> bool { false }
+
+pub fn reply(mut _state: launch_action.State, _event: far.Event, _now: int) -> bool { false }

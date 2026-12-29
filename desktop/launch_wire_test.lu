@@ -1,0 +1,112 @@
+use far
+use launch_action
+use launch_server
+use launch_wire
+
+fn carry(mut client: far.Client, mut peer: launch_server.Server) {
+    launch_server.feed(mut peer, far.output(client))
+    far.taken(mut client, far.waiting(client))
+}
+
+fn answer(mut client: far.Client, mut peer: launch_server.Server) {
+    far.feed(mut client, launch_server.output(peer))
+    launch_server.taken(mut peer, launch_server.waiting(peer))
+}
+
+fn control(mut client: far.Client, mut peer: launch_server.Server) -> int {
+    carry(mut client, mut peer)
+    match launch_server.next(mut peer) {
+        launch_server.Request.LinkHello(_hello) => {},
+        _ => { return 0 },
+    }
+    answer(mut client, mut peer)
+    loop {
+        let e = far.next(mut client)
+        if e.kind == far.LINK_READY then return far.root_control(client).id
+        if e.kind == far.NOTHING || e.kind == far.LINK_FAULT then return 0
+    }
+}
+
+fn peer(grants: List[str]) -> launch_server.Server {
+    launch_server.open(launch_server.Allowance {
+        objects: 16, pools: 0, pool_bytes: 0, surfaces: 0, unread_bytes: 4096,
+    }, ["commands"], grants)
+}
+
+fn next_start(mut server: launch_server.Server, root: int, expected: str, tag: int) -> bool {
+    let steps = match launch_server.next(mut server) {
+        launch_server.Request.ControlMakeSteps(got) => {
+            if got.object != root then return false
+            got.steps
+        },
+        _ => { return false },
+    }
+    match launch_server.next(mut server) {
+        launch_server.Request.StepsStart(got) => {
+            if got.object != steps || got.unit != expected then return false
+        },
+        _ => { return false },
+    }
+    match launch_server.next(mut server) {
+        launch_server.Request.ControlRun(got) => {
+            if got.object != root || got.steps != steps || got.tag != tag then return false
+        },
+        _ => { return false },
+    }
+    match launch_server.next(mut server) {
+        launch_server.Request.StepsEnd(got) => { if got.object != steps then return false },
+        _ => { return false },
+    }
+    match launch_server.next(mut server) {
+        launch_server.Request.More => true,
+        _ => false,
+    }
+}
+
+fn activate(mut state: launch_action.State, mut client: far.Client, tag: int) -> bool {
+    launch_action.press(mut state, "hollow")
+    let unit = launch_action.release(mut state, "hollow", "Hollow", tag)
+    if unit == "" then return true
+    launch_wire.request(mut client, unit, tag)
+}
+
+fn test_real_commands_wire_has_one_start_and_one_matching_completion() {
+    var client = far.open("bough-launch-test", ["commands"])
+    var server = peer(["commands"])
+    let root = control(mut client, mut server)
+    assert(root != 0)
+    var state = launch_action.new()
+    assert(activate(mut state, mut client, 41))
+    assert(activate(mut state, mut client, 42))
+    carry(mut client, mut server)
+    assert(next_start(mut server, root, "hollow", 41))
+    assert(launch_action.view(state).message == "")
+    assert(launch_server.send_control_ran(mut server, root, 41, far.OUTCOME_DONE, 0))
+    answer(mut client, mut server)
+    assert(launch_wire.reply(mut state, far.next(mut client), 100))
+    assert(launch_action.view(state).message == "Starting Hollow...")
+    assert(activate(mut state, mut client, 43))
+    assert(far.waiting(client) == 0)
+    assert(launch_server.send_control_started(mut server, root, 41, far.START_RESULT_STARTED))
+    answer(mut client, mut server)
+    assert(launch_wire.reply(mut state, far.next(mut client), 200))
+    assert(launch_action.view(state).message == "")
+    assert(activate(mut state, mut client, 44))
+    carry(mut client, mut server)
+    assert(next_start(mut server, root, "hollow", 44))
+}
+
+fn test_without_a_commands_grant_no_wire_bytes_are_sent() {
+    var client = far.open("bough-launch-test", ["commands"])
+    var server = peer([])
+    assert(control(mut client, mut server) == 0)
+    assert(far.waiting(client) == 0)
+    assert(!launch_wire.request(mut client, "hollow", 41))
+    assert(far.waiting(client) == 0)
+    // The same call must be usable with a granted control: a permanent no-op is not a pass.
+    var granted = far.open("bough-launch-test", ["commands"])
+    var good = peer(["commands"])
+    assert(control(mut granted, mut good) != 0)
+    assert(launch_wire.request(mut granted, "hollow", 41))
+    assert(far.waiting(granted) > 0)
+}
