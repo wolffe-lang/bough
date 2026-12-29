@@ -1,0 +1,104 @@
+//! Shared drawing for the bar's base, including its label and right-aligned clock.
+
+use bough
+use pigment
+use theme
+use timber.letters
+
+fn rgb(word: int) -> pigment.Color {
+    pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
+}
+
+fn paint_text(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    x: int,
+    y: int,
+    w: int,
+    label: str,
+    ink: pigment.Color,
+) {
+    let bytes = label.bytes()
+    let left = x + w - letters.width(face, label, 0)
+    letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
+}
+
+/// Paint the base of one bar before its interactive parts.
+pub fn base(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    w: int,
+    h: int,
+    num: int,
+    den: int,
+    clock_box: bough.Box,
+    dark: bool,
+    label: str,
+) {
+    let palette = theme.usual()
+    let area = pigment.area(image)
+    pigment.fill(
+        mut image,
+        area,
+        pigment.rect(0, 0, w, h),
+        rgb(theme.colour(palette, dark, theme.STRIP)),
+    )
+    let y = h - 1
+    pigment.fill(
+        mut image,
+        area,
+        pigment.rect(0, y, w, 1),
+        rgb(theme.colour(palette, dark, theme.LINE)),
+    )
+    let x = (12 * num + den / 2) / den
+    let high = letters.height(face, 0)
+    if high <= y {
+        let left = if clock_box.width > 0 then clock_box.x - 2 * x else w - 2 * x
+        let title = letters.fit(face, "Bough", 0, left, false).bytes()
+        letters.draw(
+            mut image,
+            area,
+            x,
+            (y - high) / 2,
+            title,
+            0,
+            title.len,
+            mut face,
+            rgb(theme.colour(palette, dark, theme.TEXT)),
+        )
+    }
+    if clock_box.width > 0 {
+        paint_text(
+            mut image,
+            mut face,
+            clock_box.x,
+            clock_box.y,
+            clock_box.width,
+            label,
+            rgb(theme.colour(palette, dark, theme.TEXT)),
+        )
+    }
+}
+
+/// Redraw only the clock rectangle in a patch buffer.
+pub fn clock_patch(mut image: pigment.Bitmap, mut face: letters.Face, w: int, h: int, dark: bool, label: str) {
+    let palette = theme.usual()
+    pigment.fill(
+        mut image,
+        pigment.area(image),
+        pigment.rect(0, 0, w, h),
+        rgb(theme.colour(palette, dark, theme.STRIP)),
+    )
+    paint_text(mut image, mut face, 0, 0, w, label, rgb(theme.colour(palette, dark, theme.TEXT)))
+}
+
+/// Extract the opaque pixel words used by the display protocol.
+pub fn words(image: pigment.Bitmap, w: int, h: int) -> List[u32] {
+    var pixels = List[u32]()
+    for row in 0..h {
+        for column in 0..w {
+            (mut pixels).push(pigment.pixel(image, column, row) as u32)
+        }
+    }
+    pixels
+}

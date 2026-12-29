@@ -4,6 +4,7 @@
 
 use bough
 use bough_panel
+use bough_paint
 use bough_trace
 use clock
 use far
@@ -12,7 +13,6 @@ use std.env
 use std.fs
 use std.list
 use std.time
-use theme
 use timber.letters
 use window_bar
 use window_strip
@@ -301,38 +301,10 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
     true
 }
 
-fn rgb(word: int) -> pigment.Color {
-    pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
-}
-
 fn refresh_clock(mut c: clock.Clock) {
     let wall = time.unix_ms()
     let mono = time.monotonic_ns() / 1000000
     let _ = clock.refresh(mut c, clock.system_sample(wall, mono), true)
-}
-
-fn words(image: pigment.Bitmap, w: int, h: int) -> List[u32] {
-    var pixels = List[u32]()
-    for row in 0..h {
-        for column in 0..w {
-            (mut pixels).push(pigment.pixel(image, column, row) as u32)
-        }
-    }
-    pixels
-}
-
-fn paint_text(
-    mut image: pigment.Bitmap,
-    mut face: letters.Face,
-    x: int,
-    y: int,
-    w: int,
-    label: str,
-    ink: pigment.Color,
-) {
-    let bytes = label.bytes()
-    let left = x + w - letters.width(face, label, 0)
-    letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
 }
 
 fn paint(p: Picture, dark: bool, label: str, windows: window_strip.Plan) -> List[u32] ! {
@@ -343,53 +315,11 @@ fn paint(p: Picture, dark: bool, label: str, windows: window_strip.Plan) -> List
         letters.end(take face)
         return no_memory
     }
-    let palette = theme.usual()
-    let area = pigment.area(image)
-    pigment.fill(
-        mut image,
-        area,
-        pigment.rect(0, 0, p.width, p.height),
-        rgb(theme.colour(palette, dark, theme.STRIP)),
-    )
-    let y = p.height - 1
-    pigment.fill(
-        mut image,
-        area,
-        pigment.rect(0, y, p.width, 1),
-        rgb(theme.colour(palette, dark, theme.LINE)),
-    )
-    let x = (12 * p.num + p.den / 2) / p.den
-    let high = letters.height(face, 0)
-    if high <= y {
-        let left = if p.clock_box.width > 0 then p.clock_box.x - 2 * x else p.width - 2 * x
-        let title = letters.fit(face, "Bough", 0, left, false).bytes()
-        letters.draw(
-            mut image,
-            area,
-            x,
-            (y - high) / 2,
-            title,
-            0,
-            title.len,
-            mut face,
-            rgb(theme.colour(palette, dark, theme.TEXT)),
-        )
-    }
-    if p.clock_box.width > 0 {
-        paint_text(
-            mut image,
-            mut face,
-            p.clock_box.x,
-            p.clock_box.y,
-            p.clock_box.width,
-            label,
-            rgb(theme.colour(palette, dark, theme.TEXT)),
-        )
-    }
+    bough_paint.base(mut image, mut face, p.width, p.height, p.num, p.den, p.clock_box, dark, label)
     if p.strip.box.width > 0 {
         window_bar.draw(mut image, mut face, p.strip, windows, dark, p.strip.box.x)
     }
-    let pixels = words(image, p.width, p.height)
+    let pixels = bough_paint.words(image, p.width, p.height)
     pigment.end_bitmap(take image)
     letters.end(take face)
     pixels
@@ -402,24 +332,8 @@ fn clock_pixels(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
         letters.end(take face)
         return no_memory
     }
-    let palette = theme.usual()
-    // The clock lies entirely on the unchanged, solid portion of Bough.
-    pigment.fill(
-        mut image,
-        pigment.area(image),
-        pigment.rect(0, 0, r.width, r.height),
-        rgb(theme.colour(palette, dark, theme.STRIP)),
-    )
-    paint_text(
-        mut image,
-        mut face,
-        0,
-        0,
-        r.width,
-        label,
-        rgb(theme.colour(palette, dark, theme.TEXT)),
-    )
-    let pixels = words(image, r.width, r.height)
+    bough_paint.clock_patch(mut image, mut face, r.width, r.height, dark, label)
+    let pixels = bough_paint.words(image, r.width, r.height)
     pigment.end_bitmap(take image)
     letters.end(take face)
     pixels
@@ -540,7 +454,7 @@ fn strip_pixels(p: Picture, dark: bool, windows: window_strip.Plan) -> List[u32]
         return no_memory
     }
     window_bar.draw(mut image, mut face, p.strip, windows, dark, 0)
-    let pixels = words(image, area.width, area.height)
+    let pixels = bough_paint.words(image, area.width, area.height)
     pigment.end_bitmap(take image)
     letters.end(take face)
     pixels
