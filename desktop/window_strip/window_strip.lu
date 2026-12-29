@@ -1,9 +1,11 @@
 //! Window strip state and the visible plan. The test-first version is inert.
 
+/// The state of one shell subscription.
 pub struct Strip {
     ready: bool,
 }
 
+/// A visible window entry, keyed by its server ID.
 pub struct Tile {
     id: u64,
     label: str,
@@ -11,44 +13,75 @@ pub struct Tile {
     focused: bool,
 }
 
+/// The visible tile sequence and whether more tiles lie at either edge.
 pub struct Plan {
     tiles: List[Tile],
     earlier: bool,
     later: bool,
 }
 
+/// Start with no visible snapshot or pressed tile.
 pub fn new() -> Strip {
     Strip { ready: false }
 }
 
-pub fn window(mut _strip: Strip, _id: u64, _shown: bool) {}
+/// Record a window's stable identity and whether the server shows it.
+pub fn window(mut strip: Strip, _id: u64, _shown: bool) {
+    strip.ready = false
+}
 
-pub fn title(mut _strip: Strip, _id: u64, _text: str) {}
+/// Record the title supplied for an ID.
+pub fn title(mut strip: Strip, _id: u64, _text: str) {
+    strip.ready = false
+}
 
-pub fn focused(mut _strip: Strip, _id: u64) {}
+/// Record the ordinary keyboard owner, or zero when there is none.
+pub fn focused(mut strip: Strip, _id: u64) {
+    strip.ready = false
+}
 
-pub fn closed(mut _strip: Strip, _id: u64) {}
+/// Remove an ID that will no longer resolve on this connection.
+pub fn closed(mut strip: Strip, _id: u64) {
+    strip.ready = false
+}
 
-pub fn watching(mut _strip: Strip) {}
+/// Publish the initial snapshot when the server's fence arrives.
+pub fn watching(mut strip: Strip) {
+    strip.ready = false
+}
 
-pub fn lost(mut _strip: Strip) {}
+/// Discard the subscription and any pressed target when the connection ends.
+pub fn lost(mut strip: Strip) {
+    strip.ready = false
+}
 
-pub fn scroll(mut _strip: Strip, _room: int, _tile: int, _delta: int) {}
+/// Move the viewport by tiles within the available width.
+pub fn scroll(mut strip: Strip, _room: int, _tile: int, _delta: int) {
+    strip.ready = false
+}
 
-pub fn press(mut _strip: Strip, _id: u64) {}
+/// Save a primary press by window ID rather than by tile position.
+pub fn press(mut strip: Strip, _id: u64) {
+    strip.ready = false
+}
 
-pub fn release(mut _strip: Strip, _id: u64) -> u64 {
+/// Return one ID to activate, or zero for a stale or mismatched press.
+pub fn release(mut strip: Strip, _id: u64) -> u64 {
+    strip.ready = false
     0
 }
 
+/// Project the visible tiles at the given room and tile widths.
 pub fn plan(_strip: Strip, _room: int, _tile: int) -> Plan {
     Plan { tiles: List[Tile](), earlier: false, later: false }
 }
 
+/// Whether the two plans require the same visible pixels.
 pub fn same_picture(_before: Plan, _after: Plan) -> bool {
     true
 }
 
+/// Convert a title into a one-line label without changing its script.
 pub fn label(text: str) -> str {
     copy text
 }
