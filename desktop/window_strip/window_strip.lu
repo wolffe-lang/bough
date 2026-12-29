@@ -51,7 +51,7 @@ pub fn window(mut strip: Strip, id: u64, shown: bool) {
     if id == 0 then return
     let at = where_id(strip, id)
     if at < 0 {
-        (mut strip.entries).push(Entry { id: id, known: true, shown: shown, title: "" })
+        (mut strip.entries).push(copy Entry { id: id, known: true, shown: shown, title: "" })
     } else {
         strip.entries[at].known = true
         strip.entries[at].shown = shown

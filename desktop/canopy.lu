@@ -14,6 +14,8 @@ use std.list
 use std.time
 use theme
 use timber.letters
+use window_bar
+use window_strip
 
 struct Output {
     id: int,
@@ -32,6 +34,7 @@ struct Picture {
     num: int,
     den: int,
     clock_box: bough.Box,
+    strip: window_bar.Layout,
     second: int,
 }
 
@@ -43,6 +46,12 @@ struct Buffers {
     first_free: bool,
     second_free: bool,
     shown: int,
+    list: window_strip.Plan,
+    list_sequence: int,
+    first_sequence: int,
+    second_sequence: int,
+    first_clock: int,
+    second_clock: int,
 }
 
 struct Bar {
@@ -55,6 +64,14 @@ struct Bar {
     dark: bool,
     clock_on: bool,
     watch: clock.Clock,
+    windows: window_strip.Strip,
+    has_windows: bool,
+    windows_dirty: bool,
+    pointer: int,
+    pointer_x: int,
+    pointer_y: int,
+    edge_press: int,
+    focus_tag: int,
     next: Picture,
     buffers: Buffers,
 }
@@ -69,6 +86,7 @@ fn no_picture() -> Picture {
         num: 1,
         den: 1,
         clock_box: bough.Box { x: 0, y: 0, width: 0, height: 0 },
+        strip: window_bar.layout(0, 0, 1, 1, 0, false),
         second: 0,
     }
 }
@@ -88,6 +106,14 @@ fn blank() -> Bar {
         dark: false,
         clock_on: (env.get("CANOPY_CLOCK") else "") != "off",
         watch: clock.new(),
+        windows: window_strip.new(),
+        has_windows: false,
+        windows_dirty: false,
+        pointer: 0,
+        pointer_x: 0,
+        pointer_y: 0,
+        edge_press: 0,
+        focus_tag: 0,
         next: no_picture(),
         buffers: Buffers {
             picture: no_picture(),
@@ -97,6 +123,16 @@ fn blank() -> Bar {
             first_free: false,
             second_free: false,
             shown: 0,
+            list: window_strip.Plan {
+                tiles: List[window_strip.Tile](),
+                earlier: false,
+                later: false,
+            },
+            list_sequence: 0,
+            first_sequence: 0,
+            second_sequence: 0,
+            first_clock: 0,
+            second_clock: 0,
         },
     }
 }
@@ -146,6 +182,9 @@ fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
         },
         false,
     )
+    bar.pointer = 0
+    bar.edge_press = 0
+    window_strip.press(mut bar.windows, 0)
     if bar.buffers.first_id == 0 then return true
     let first = far.BufferId { id: bar.buffers.first_id }
     let second = far.BufferId { id: bar.buffers.second_id }
@@ -194,7 +233,7 @@ fn place_bar(mut c: far.Connection, mut bar: Bar) -> bool {
         if panel.id == 0 then return false
         if !far.panel_place(mut c.client, panel, p.spot) then return false
         if !far.panel_keyboard(mut c.client, panel, p.keyboard) then return false
-        // No pointer actions are wired on the first bar. Its picture does not take presses.
+        // The first picture installs only its actually drawn hit targets.
         if !far.surface_input(mut c.client, surface, false, []) {
             return false
         }
@@ -233,8 +272,17 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
     if base == 0 || !discard_pool(mut c, mut bar) || !stop_clock(mut c, mut bar) then return false
     let frame = got.width * got.height * 4
     let offset = (frame + 63) / 64 * 64
-    let box = clock_box(got, bar.clock_on && offset + frame <= bar.limit)
-    let second = if box.width > 0 then offset else 0
+    let two = offset + frame <= bar.limit
+    let box = clock_box(got, bar.clock_on && two)
+    let list_layout = window_bar.layout(
+        got.width,
+        got.height,
+        got.scale_num,
+        got.scale_den,
+        box.x,
+        bar.has_windows && two,
+    )
+    let second = if box.width > 0 || list_layout.box.width > 0 then offset else 0
     let size = if second + frame > base then second + frame else base
     let p = far.desk_make_pool(mut c.client, far.root_desk(c.client), size)
     if p.id == 0 then return false
@@ -247,6 +295,7 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
         num: got.scale_num,
         den: got.scale_den,
         clock_box: box,
+        strip: list_layout,
         second: second,
     }
     true
@@ -286,7 +335,9 @@ fn paint_text(
     letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
 }
 
-fn paint(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
+fn paint(p: Picture, dark: bool, label: str, windows: window_strip.Plan) -> List[u32] ! {
+    no_memory,
+} {
     var face = letters.face(p.num, p.den) else return no_memory
     var image = pigment.bitmap(p.width, p.height, pigment.BGRX) else {
         letters.end(take face)
@@ -334,6 +385,9 @@ fn paint(p: Picture, dark: bool, label: str) -> List[u32] ! {no_memory} {
             label,
             rgb(theme.colour(palette, dark, theme.TEXT)),
         )
+    }
+    if p.strip.box.width > 0 {
+        window_bar.draw(mut image, mut face, p.strip, windows, dark, p.strip.box.x)
     }
     let pixels = words(image, p.width, p.height)
     pigment.end_bitmap(take image)
@@ -393,20 +447,33 @@ fn keep_picture(
     out.picture.clock_box.y = p.clock_box.y
     out.picture.clock_box.width = p.clock_box.width
     out.picture.clock_box.height = p.clock_box.height
+    out.picture.strip.box.x = p.strip.box.x
+    out.picture.strip.box.y = p.strip.box.y
+    out.picture.strip.box.width = p.strip.box.width
+    out.picture.strip.box.height = p.strip.box.height
+    out.picture.strip.tile = p.strip.tile
+    out.picture.strip.gutter = p.strip.gutter
+    out.picture.strip.pad = p.strip.pad
     out.picture.second = p.second
     out.first_id = front
     out.second_id = back
     out.first_free = false
     out.second_free = true
     out.shown = shown
+    out.list_sequence = 0
+    out.first_sequence = 0
+    out.second_sequence = 0
+    out.first_clock = shown
+    out.second_clock = shown
 }
 
 fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool {
     if got.object != bar.next.pool || bar.next.pool == 0 then return true
     let p = copy bar.next
-    if p.second > 0 { refresh_clock(mut bar.watch) }
+    if p.clock_box.width > 0 { refresh_clock(mut bar.watch) }
     let label = clock.label(bar.watch)
-    let pixels = paint(p, bar.dark, label) else |_| return false
+    let windows = window_bar.fit(p.strip, p.num, p.den, bar.windows) else |_| return false
+    let pixels = paint(p, bar.dark, label, windows) else |_| return false
     var file = far.open_memory(got.memory, p.bytes) else |_| return false
     let image = far.Image { offset: 0, stride: p.width * 4, width: p.width, height: p.height }
     var okay = true
@@ -441,6 +508,7 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     if !far.surface_accept(mut c.client, surface, p.serial) then return false
     if !far.surface_attach(mut c.client, surface, buf) then return false
     if !far.surface_damage(mut c.client, surface, [whole]) then return false
+    if !far.surface_input(mut c.client, surface, false, window_bar.input_rects(p.strip, windows)) then return false
     if !far.surface_commit(mut c.client, surface) then return false
     if p.second == 0 {
         far.close_memory(take file)
@@ -459,38 +527,208 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     if back.id == 0 then return false
     bar.next.pool = 0
     keep_picture(mut bar.buffers, take file, p, buf.id, back.id, clock.label_key(bar.watch))
+    window_bar.remember(mut bar.buffers.list, windows)
+    bar.windows_dirty = false
     true
 }
 
-// A free buffer has the same static pixels, but not necessarily the last clock text.
-// Replace its whole clock rectangle, attach it and damage just that rectangle.
-fn show_clock(mut c: far.Connection, mut bar: Bar) -> int {
-    if bar.buffers.first_id == 0 then return 0
-    let key = clock.label_key(bar.watch)
-    if key == bar.buffers.shown then return 0
-    let label = clock.label(bar.watch)
-    let use_first = bar.buffers.first_free
-    if !use_first && !bar.buffers.second_free then return 0
-    let p = copy bar.buffers.picture
-    let r = copy p.clock_box
-    let pixels = clock_pixels(p, bar.dark, label) else |_| return -1
-    let base = if use_first then 0 else p.second
+fn strip_pixels(p: Picture, dark: bool, windows: window_strip.Plan) -> List[u32] ! {no_memory} {
+    var face = letters.face(p.num, p.den) else return no_memory
+    let area = copy p.strip.box
+    var image = pigment.bitmap(area.width, area.height, pigment.BGRX) else {
+        letters.end(take face)
+        return no_memory
+    }
+    window_bar.draw(mut image, mut face, p.strip, windows, dark, 0)
+    let pixels = words(image, area.width, area.height)
+    pigment.end_bitmap(take image)
+    letters.end(take face)
+    pixels
+}
+
+fn write_part(
+    mut file: far.SharedFile,
+    width: int,
+    base: int,
+    r: bough.Box,
+    pixels: List[u32],
+) -> bool {
     let part = far.Image {
-        offset: base + (r.y * p.width + r.x) * 4,
-        stride: p.width * 4,
+        offset: base + (r.y * width + r.x) * 4,
+        stride: width * 4,
         width: r.width,
         height: r.height,
     }
-    far.write_pixels(mut bar.buffers.file, part, pixels, 0, 0, r.width, r.height) else |_| return -1
+    far.write_pixels(mut file, part, pixels, 0, 0, r.width, r.height) else |_| return false
+    true
+}
+
+// A released buffer can lag the displayed picture. Restore both stale areas
+// in it but damage only the areas that changed on screen.
+fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
+    if bar.buffers.first_id == 0 then return 0
+    let key = clock.label_key(bar.watch)
+    let clock_changed = key != bar.buffers.shown
+    if !clock_changed && !bar.windows_dirty then return 0
+    let use_first = bar.buffers.first_free
+    if !use_first && !bar.buffers.second_free then return 0
+    let p = copy bar.buffers.picture
+    let windows = if bar.windows_dirty {
+        window_bar.fit(p.strip, p.num, p.den, bar.windows) else |_| return -1
+    } else {
+        copy bar.buffers.list
+    }
+    let list_changed = !window_strip.same_picture(bar.buffers.list, windows)
+    if !clock_changed && !list_changed {
+        // The title and focus mark can be identical when only an ID changes.
+        window_bar.remember(mut bar.buffers.list, windows)
+        bar.windows_dirty = false
+        return 0
+    }
+    let sequence = bar.buffers.list_sequence + (if list_changed then 1 else 0)
+    let old_sequence = if use_first then bar.buffers.first_sequence else bar.buffers.second_sequence
+    let old_clock = if use_first then bar.buffers.first_clock else bar.buffers.second_clock
+    let base = if use_first then 0 else p.second
+    if old_clock != key && p.clock_box.width > 0 {
+        let pixels = clock_pixels(p, bar.dark, clock.label(bar.watch)) else |_| return -1
+        if !write_part(mut bar.buffers.file, p.width, base, p.clock_box, pixels) then return -1
+    }
+    if old_sequence != sequence && p.strip.box.width > 0 {
+        let pixels = strip_pixels(p, bar.dark, windows) else |_| return -1
+        if !write_part(mut bar.buffers.file, p.width, base, p.strip.box, pixels) then return -1
+    }
     let id = if use_first then bar.buffers.first_id else bar.buffers.second_id
     let surface = far.SurfaceId { id: bar.surface }
-    let damage = far.Rect { x: r.x, y: r.y, width: r.width, height: r.height }
+    var damage = List[far.Rect]()
+    if clock_changed {
+        let r = copy p.clock_box
+        (mut damage).push(far.Rect { x: r.x, y: r.y, width: r.width, height: r.height })
+    }
+    if list_changed {
+        let r = copy p.strip.box
+        (mut damage).push(far.Rect { x: r.x, y: r.y, width: r.width, height: r.height })
+        if !far.surface_input(mut c.client, surface, false, window_bar.input_rects(p.strip, windows)) then return -1
+    }
     if !far.surface_attach(mut c.client, surface, far.BufferId { id: id }) then return -1
-    if !far.surface_damage(mut c.client, surface, [damage]) then return -1
+    if !far.surface_damage(mut c.client, surface, damage) then return -1
     if !far.surface_commit(mut c.client, surface) then return -1
-    if use_first { bar.buffers.first_free = false } else { bar.buffers.second_free = false }
+    if use_first {
+        bar.buffers.first_free = false
+        bar.buffers.first_clock = key
+        bar.buffers.first_sequence = sequence
+    } else {
+        bar.buffers.second_free = false
+        bar.buffers.second_clock = key
+        bar.buffers.second_sequence = sequence
+    }
     bar.buffers.shown = key
-    1
+    bar.buffers.list_sequence = sequence
+    window_bar.remember(mut bar.buffers.list, windows)
+    bar.windows_dirty = false
+    (if clock_changed then 1 else 0) | (if list_changed then 2 else 0)
+}
+
+fn window_kinds() -> int { far.KINDS_WINDOWS | far.KINDS_TITLES | far.KINDS_FOCUS }
+
+fn focus_window(mut c: far.Connection, mut bar: Bar, id: u64) -> bool {
+    let root = far.root_control(c.client)
+    let steps = far.control_make_steps(mut c.client, root)
+    if steps.id == 0 || !far.steps_focus_window(mut c.client, steps, id) then return false
+    bar.focus_tag = if bar.focus_tag == 4294967295 then 1 else bar.focus_tag + 1
+    far.control_run(mut c.client, root, steps, bar.focus_tag) && far.steps_end(mut c.client, steps)
+}
+
+fn scroll_windows(mut bar: Bar, direction: int) {
+    let l = copy bar.buffers.picture.strip
+    window_strip.scroll(mut bar.windows, window_bar.room(l), l.tile, direction)
+    bar.windows_dirty = true
+}
+
+fn point_of(bar: Bar) -> window_bar.Hit {
+    window_bar.hit(bar.buffers.picture.strip, bar.buffers.list, bar.pointer_x, bar.pointer_y)
+}
+
+fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
+    if e.kind == far.POINTER_ENTER {
+        let p = far.as_pointer_enter(e) else |_| return false
+        bar.pointer = if p.surface.id == bar.surface then e.object else 0
+        bar.pointer_x = p.x
+        bar.pointer_y = p.y
+    } else if (e.kind == far.POINTER_LEAVE || e.kind == far.POINTER_GONE) &&
+        e.object == bar.pointer {
+        bar.pointer = 0
+        bar.edge_press = 0
+        window_strip.press(mut bar.windows, 0)
+    } else if bar.pointer != 0 && e.object == bar.pointer {
+        if e.kind == far.POINTER_MOTION {
+            let p = far.as_pointer_motion(e) else |_| return false
+            bar.pointer_x = p.x
+            bar.pointer_y = p.y
+        } else if e.kind == far.POINTER_BUTTON {
+            let p = far.as_pointer_button(e) else |_| return false
+            if p.button != 0 then return true
+            let target = point_of(bar)
+            if p.down {
+                window_strip.press(mut bar.windows, target.id)
+                bar.edge_press = target.direction
+            } else {
+                let id = window_strip.release(mut bar.windows, target.id)
+                let edge = bar.edge_press
+                bar.edge_press = 0
+                if id != 0 then return focus_window(mut c, mut bar, id)
+                if edge != 0 && edge == target.direction { scroll_windows(mut bar, edge) }
+            }
+        } else if e.kind == far.POINTER_SCROLL {
+            let p = far.as_pointer_scroll(e) else |_| return false
+            let hit = point_of(bar)
+            if hit.id == 0 && hit.direction == 0 then return true
+            let delta = if p.notches_x != 0 then p.notches_x else p.notches_y
+            let smooth = if p.x != 0 then p.x else p.y
+            let count = if delta != 0 {
+                delta
+            } else if smooth < 0 {
+                -1
+            } else if smooth > 0 {
+                1
+            } else {
+                0
+            }
+            if count != 0 { scroll_windows(mut bar, count) }
+        }
+    }
+    true
+}
+
+fn window_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
+    if !bar.has_windows then return true
+    if e.kind == far.CONTROL_WINDOW {
+        let got = far.as_control_window(e) else |_| return false
+        window_strip.window(mut bar.windows, got.facts.window, got.facts.shown)
+    } else if e.kind == far.CONTROL_TITLED {
+        let got = far.as_control_titled(e) else |_| return false
+        window_strip.title(mut bar.windows, got.window, got.title)
+    } else if e.kind == far.CONTROL_WINDOW_CLOSED {
+        let got = far.as_control_window_closed(e) else |_| return false
+        window_strip.closed(mut bar.windows, got.window)
+    } else if e.kind == far.CONTROL_FOCUSED {
+        let got = far.as_control_focused(e) else |_| return false
+        window_strip.focused(mut bar.windows, got.window)
+    } else if e.kind == far.CONTROL_WATCHING {
+        let got = far.as_control_watching(e) else |_| return false
+        if got.kinds == window_kinds() {
+            window_strip.watching(mut bar.windows)
+        } else {
+            window_strip.lost(mut bar.windows)
+        }
+    } else if e.kind == far.CONTROL_RAN {
+        // The server's focused event, not the result of our request, marks the tile.
+        let _answer = far.as_control_ran(e) else |_| return false
+        return true
+    } else {
+        return pointer_event(mut c, mut bar, e)
+    }
+    bar.windows_dirty = true
+    true
 }
 
 fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
@@ -524,15 +762,19 @@ fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         return far.shell_shown(mut c.
             client, far.root_shell(c.client), got.serial, far.PanelId { id: 0 })
     }
-    true
+    window_event(mut c, mut bar, e)
 }
 
-fn clock_commit(mut c: far.Connection, mut bar: Bar, mut r: bough_trace.Recorder) -> int {
-    let drew = show_clock(mut c, mut bar)
+fn commit_updates(mut c: far.Connection, mut bar: Bar, mut r: bough_trace.Recorder) -> int {
+    let drew = show_updates(mut c, mut bar)
     if drew < 0 then return 5
-    if drew > 0 {
+    if drew & 1 != 0 {
         let box = copy bar.buffers.picture.clock_box
         bough_trace.stamp(mut r, "clock-commit", box.width, box.height) else |_| return 6
+    }
+    if drew & 2 != 0 {
+        let box = copy bar.buffers.picture.strip.box
+        bough_trace.stamp(mut r, "list-commit", box.width, box.height) else |_| return 6
     }
     0
 }
@@ -543,6 +785,11 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
         return 4
     }
     var bar = blank()
+    let control = far.root_control(c.client)
+    if control.id != 0 {
+        if !far.control_watch(mut c.client, control, window_kinds()) then return 5
+        bar.has_windows = true
+    }
     loop {
         region turn {
             let e = bough_trace.next_before(
@@ -555,14 +802,14 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
             }
             if e.kind == far.NOTHING {
                 refresh_clock(mut bar.watch)
-                let status = clock_commit(mut c, mut bar, mut r)
+                let status = commit_updates(mut c, mut bar, mut r)
                 if status != 0 then return status
                 continue
             }
             if e.kind == far.BUFFER_RELEASE {
                 if e.object == bar.buffers.first_id { bar.buffers.first_free = true }
                 if e.object == bar.buffers.second_id { bar.buffers.second_free = true }
-                let status = clock_commit(mut c, mut bar, mut r)
+                let status = commit_updates(mut c, mut bar, mut r)
                 if status != 0 then return status
                 continue
             }
@@ -583,6 +830,8 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder) -> int {
                 return 5
             }
             if drew { bough_trace.stamp(mut r, "commit", w, h) else |_| return 6 }
+            let status = commit_updates(mut c, mut bar, mut r)
+            if status != 0 then return status
         }
     }
 }
@@ -592,7 +841,7 @@ fn main() -> int {
         print("canopy: could not open the first-light trace")
         return 6
     }
-    var c = far.connect("canopy", ["core", "shell"]) else |e| {
+    var c = far.connect("canopy", ["core", "shell", "commands"]) else |e| {
         print("canopy: {e}")
         let _ = bough_trace.close(take trace, false)
         return 3
