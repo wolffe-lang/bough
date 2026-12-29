@@ -1,0 +1,54 @@
+//! Window strip state and the visible plan. The test-first version is inert.
+
+pub struct Strip {
+    ready: bool,
+}
+
+pub struct Tile {
+    id: u64,
+    label: str,
+    shown: bool,
+    focused: bool,
+}
+
+pub struct Plan {
+    tiles: List[Tile],
+    earlier: bool,
+    later: bool,
+}
+
+pub fn new() -> Strip {
+    Strip { ready: false }
+}
+
+pub fn window(mut _strip: Strip, _id: u64, _shown: bool) {}
+
+pub fn title(mut _strip: Strip, _id: u64, _text: str) {}
+
+pub fn focused(mut _strip: Strip, _id: u64) {}
+
+pub fn closed(mut _strip: Strip, _id: u64) {}
+
+pub fn watching(mut _strip: Strip) {}
+
+pub fn lost(mut _strip: Strip) {}
+
+pub fn scroll(mut _strip: Strip, _room: int, _tile: int, _delta: int) {}
+
+pub fn press(mut _strip: Strip, _id: u64) {}
+
+pub fn release(mut _strip: Strip, _id: u64) -> u64 {
+    0
+}
+
+pub fn plan(_strip: Strip, _room: int, _tile: int) -> Plan {
+    Plan { tiles: List[Tile](), earlier: false, later: false }
+}
+
+pub fn same_picture(_before: Plan, _after: Plan) -> bool {
+    true
+}
+
+pub fn label(text: str) -> str {
+    copy text
+}

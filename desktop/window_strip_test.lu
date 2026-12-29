@@ -1,0 +1,131 @@
+use window_strip
+
+fn test_initial_snapshot_waits_for_the_fence() {
+    var strip = window_strip.new()
+    window_strip.focused(mut strip, 7)
+    window_strip.title(mut strip, 7, "first")
+    window_strip.window(mut strip, 7, true)
+    window_strip.window(mut strip, 9, false)
+    assert(window_strip.plan(strip, 400, 120).tiles.len == 0)
+    window_strip.watching(mut strip)
+    let p = window_strip.plan(strip, 400, 120)
+    assert(p.tiles.len == 2)
+    assert(p.tiles[0].id == 7 && p.tiles[0].label == "first" && p.tiles[0].focused)
+    assert(p.tiles[1].id == 9 && !p.tiles[1].shown && p.tiles[1].label == "Untitled")
+}
+
+fn test_titles_do_not_merge_distinct_window_ids() {
+    var strip = window_strip.new()
+    let huge = 1 as u64 << 63
+    window_strip.window(mut strip, 1, true)
+    window_strip.window(mut strip, huge, true)
+    window_strip.title(mut strip, 1, "same")
+    window_strip.title(mut strip, huge, "same")
+    window_strip.watching(mut strip)
+    let p = window_strip.plan(strip, 400, 120)
+    assert(p.tiles.len == 2)
+    assert(p.tiles[0].id == 1 && p.tiles[1].id == huge)
+    assert(p.tiles[0].label == p.tiles[1].label)
+}
+
+fn test_the_keyboard_marker_changes_without_reordering_the_strip() {
+    var strip = window_strip.new()
+    window_strip.window(mut strip, 3, true)
+    window_strip.window(mut strip, 4, true)
+    window_strip.watching(mut strip)
+    window_strip.focused(mut strip, 4)
+    let p = window_strip.plan(strip, 400, 120)
+    assert(p.tiles.len == 2)
+    assert(!p.tiles[0].focused && p.tiles[1].focused && p.tiles[1].id == 4)
+    window_strip.focused(mut strip, 0)
+    let cleared = window_strip.plan(strip, 400, 120)
+    assert(cleared.tiles[0].id == 3 && cleared.tiles[1].id == 4)
+    assert(!cleared.tiles[0].focused && !cleared.tiles[1].focused)
+}
+
+fn test_overflow_reaches_the_end_and_clamps_after_close_or_resize() {
+    var strip = window_strip.new()
+    for id in 1..11 {
+        window_strip.window(mut strip, id as u64, true)
+    }
+    window_strip.watching(mut strip)
+    let p = window_strip.plan(strip, 300, 100)
+    assert(p.tiles.len == 3 && !p.earlier && p.later)
+    window_strip.scroll(mut strip, 300, 100, 999)
+    let edge = window_strip.plan(strip, 300, 100)
+    assert(edge.earlier && !edge.later && edge.tiles[2].id == 10)
+    window_strip.closed(mut strip, 10)
+    let closed = window_strip.plan(strip, 300, 100)
+    assert(closed.tiles.len == 3 && closed.tiles[2].id == 9)
+    let wide = window_strip.plan(strip, 1200, 100)
+    assert(!wide.earlier && !wide.later && wide.tiles.len == 9)
+    let narrow = window_strip.plan(strip, 20, 100)
+    assert(narrow.tiles.len == 0 && !narrow.earlier && !narrow.later)
+}
+
+fn test_a_stale_press_never_activates_the_new_occupant() {
+    var strip = window_strip.new()
+    window_strip.window(mut strip, 5, true)
+    window_strip.window(mut strip, 6, true)
+    window_strip.watching(mut strip)
+    window_strip.press(mut strip, 5)
+    window_strip.closed(mut strip, 5)
+    window_strip.window(mut strip, 7, true)
+    assert(window_strip.release(mut strip, 6) == 0)
+    window_strip.press(mut strip, 6)
+    assert(window_strip.release(mut strip, 6) == 6)
+    assert(window_strip.release(mut strip, 6) == 0)
+    window_strip.press(mut strip, 6)
+    assert(window_strip.release(mut strip, 7) == 0)
+}
+
+fn test_only_a_changed_visible_picture_can_need_a_commit() {
+    var strip = window_strip.new()
+    window_strip.window(mut strip, 12, true)
+    window_strip.title(mut strip, 12, "visible")
+    window_strip.window(mut strip, 13, true)
+    window_strip.title(mut strip, 13, "past the edge")
+    window_strip.watching(mut strip)
+    let before = window_strip.plan(strip, 120, 120)
+    window_strip.title(mut strip, 12, "visible")
+    window_strip.title(mut strip, 13, "still past the edge")
+    window_strip.focused(mut strip, 13)
+    assert(window_strip.same_picture(before, window_strip.plan(strip, 120, 120)))
+    window_strip.title(mut strip, 12, "changed")
+    assert(!window_strip.same_picture(before, window_strip.plan(strip, 120, 120)))
+}
+
+fn test_disconnect_discards_the_snapshot_and_the_press() {
+    var strip = window_strip.new()
+    window_strip.window(mut strip, 7, true)
+    window_strip.watching(mut strip)
+    window_strip.press(mut strip, 7)
+    window_strip.lost(mut strip)
+    assert(window_strip.plan(strip, 400, 120).tiles.len == 0)
+    window_strip.window(mut strip, 7, true)
+    window_strip.title(mut strip, 7, "new connection")
+    assert(window_strip.plan(strip, 400, 120).tiles.len == 0)
+    window_strip.watching(mut strip)
+    assert(window_strip.release(mut strip, 7) == 0)
+    let p = window_strip.plan(strip, 400, 120)
+    assert(p.tiles.len == 1 && p.tiles[0].label == "new connection")
+}
+
+fn test_labels_keep_scripts_and_hide_controls_in_one_line() {
+    let complex = "محرر المستندات (12) क्षेत्र 編輯 é 👩‍💻"
+    assert(window_strip.label(complex) == complex)
+    assert(window_strip.label("") == "Untitled")
+    assert(window_strip.label("\n\t") == "Untitled")
+    assert(window_strip.label("first\nsecond\tthird") == "first second third")
+    let closed_mark = window_strip.label("left\u{202E}right")
+    assert(
+        closed_mark != "left\u{202E}right" &&
+            closed_mark.starts_with("left") &&
+            closed_mark.ends_with("right"),
+    )
+    var title = ""
+    for _ in 0..256 {
+        title += "😀"
+    }
+    assert(title.bytes().len == 1024 && window_strip.label(title) == title)
+}
