@@ -53,7 +53,7 @@ def run(server, canopy, ordinary, work):
     (catalogue / 'hollow.aurora-app').write_text('aurora-app 1\nunit = hollow\nname = Hollow\n', encoding='ascii')
     scenario = work / 'scenario'
     gate = work / 'open-fixture'
-    before, dragged, rejected, settled = (work / name for name in ('before', 'dragged', 'rejected', 'settled'))
+    before, outside, rejected, settled = (work / name for name in ('before', 'outside', 'rejected', 'settled'))
     scenario.write_text(f'''limit 5000
 wait shell 1
 wait panels 1
@@ -65,14 +65,19 @@ screen 400 350
 save {before}
 screen 128 16
 press left
-screen 130 30
-screen 128 16
+screen 130 60
+pause 90
 release left
 screen 400 350
 pause 150
-save {dragged}
+save {outside}
 screen 128 16
-click left
+press left
+screen 130 60
+pause 90
+screen 128 16
+pause 90
+release left
 screen 400 350
 pause 250
 save {rejected}
@@ -118,8 +123,10 @@ wait windows 0
             rule = crop(before, 95, 184, 4, 5)[0]
             if rule[0] == rule[1] or any(colour != rule[1] for colour in rule[1:]):
                 raise ValueError('unavailable: no pin border was drawn before launch')
-            if crop(before, 190, 438) != crop(dragged, 190, 438):
-                raise ValueError('drag-away: dragging off and back should not start a program')
+            if crop(before, 190, 438) != crop(outside, 190, 438):
+                raise ValueError('release-outside: releasing outside the button changed launch feedback')
+            if kinds.count('launch-request') != 1:
+                raise ValueError('drag-back: expected exactly one request after returning to the button')
             if crop(before, 350, 415) == crop(rejected, 350, 415):
                 raise ValueError('unavailable: the rejected click showed no status')
             if crop(before, 350, 415) != crop(settled, 350, 415):
@@ -131,6 +138,8 @@ wait windows 0
             raise
         finally:
             rig.finish(proc)
+    print('PASS launch-headless.release-outside')
+    print('PASS launch-headless.drag-back-one-request')
     print('PASS launch-headless.focus-unchanged')
     print('PASS launch-headless.unavailable')
     print('PASS launch-headless.idle-wakes')

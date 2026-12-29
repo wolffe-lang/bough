@@ -93,6 +93,8 @@ wait windows 0
                 kinds = [line.split()[2] for line in lines[1:]]
                 if 'keyboard' in kinds:
                     raise ValueError('a keyboard event reached Bough')
+                if kinds.count('launch-request') != 1:
+                    raise ValueError('no single outbound start request was observed')
                 if kinds.count('launch-started') != 1:
                     raise ValueError('no single matching successful launch receipt was observed')
             except (OSError, ValueError, subprocess.SubprocessError):
