@@ -1,0 +1,37 @@
+#!/bin/sh
+# Fetch only the public Horizon snapshot and the toolchain pinned by it.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+deps="$root/.bough-deps"
+horizon="$deps/horizon"
+read -r revision < "$root/horizon.rev"
+printf '%s\n' "$revision" | grep -qxE '[0-9a-f]{40}'
+mkdir -p "$deps"
+if [ ! -e "$horizon" ]; then
+    checkout=$(mktemp -d "$deps/horizon.XXXXXX")
+    trap 'rm -rf "$checkout"' EXIT
+    git -C "$checkout" init -q
+    git -C "$checkout" remote add origin https://github.com/wolffe-lang/horizon.git
+    git -C "$checkout" fetch -q --depth 1 origin "$revision"
+    [ "$(git -C "$checkout" rev-parse FETCH_HEAD)" = "$revision" ]
+    git -C "$checkout" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+    mv "$checkout" "$horizon"
+    trap - EXIT
+fi
+[ "$(git -C "$horizon" rev-parse HEAD)" = "$revision" ]
+cmp -s "$root/wolf-toolchain.toml" "$horizon/wolf-toolchain.toml"
+if [ -n "${BOUGH_TOOLCHAIN:-}" ]; then
+    case "$BOUGH_TOOLCHAIN" in
+        /*) ;;
+        *) printf '%s\n' 'BOUGH_TOOLCHAIN must be an absolute path to a staged pinned toolchain' >&2; exit 1 ;;
+    esac
+    if [ ! -e "$horizon/.wolf-bin" ]; then
+        ln -s "$BOUGH_TOOLCHAIN" "$horizon/.wolf-bin"
+    fi
+else
+    "$horizon/tools/fetch-toolchain"
+fi
+BOUGH_ROOT="$root"
+export BOUGH_ROOT
+. "$root/tools/toolchain.sh"
+printf 'PASS dependency.horizon %s\n' "$revision"

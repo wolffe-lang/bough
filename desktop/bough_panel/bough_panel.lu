@@ -1,0 +1,38 @@
+//! How Bough's requested geometry becomes the existing panel messages.
+
+use bough
+use far
+
+/// The requested role, or `visible = false` if no bar fits this output.
+pub struct Plan {
+    pub visible: bool,
+    pub spot: far.Spot,
+    pub keyboard: int,
+}
+
+/// Describe the bar for one primary output.
+pub fn plan(width: int, height: int, num: int, den: int) -> Plan {
+    let d = bough.layout(width, height, num, den)
+    Plan {
+        visible: d.bar.height > 0,
+        spot: far.Spot {
+            layer: far.LAYER_ABOVE,
+            edge: far.EDGE_TOP,
+            align: far.ALIGN_START,
+            gap: 0,
+            inset: 0,
+            width: 0,
+            height: d.bar.height,
+            keep: d.keep,
+        },
+        keyboard: far.KEYBOARD_USE_NEVER,
+    }
+}
+
+/// Pool bytes for a configured opaque 32-bit bar, or zero if it cannot fit.
+pub fn pool_bytes(width: int, height: int, image_limit: u64) -> int {
+    if width < 1 || width > 16384 || height < 1 || height > 16384 then return 0
+    let size = width * height * 4
+    if (size as u64) > image_limit then return 0
+    if size < 4096 then 4096 else size
+}
