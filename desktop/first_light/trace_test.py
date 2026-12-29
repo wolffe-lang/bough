@@ -21,6 +21,14 @@ class TraceRows(unittest.TestCase):
             "660001 120000 end 0 0",
         ]
 
+    def test_short_first_light_needs_no_idle_measurement(self):
+        rows = ["BOUGH_TRACE 1 42", "50000 100000 commit 1024 32", "51000 101000 end 0 0"]
+        self.assertEqual(trace.first_light(rows)[0], 42)
+        with self.assertRaises(ValueError):
+            trace.observation(rows, 42, 60000)
+        with self.assertRaises(ValueError):
+            trace.first_light(rows[:2] + ["50500 100500 keyboard 0 0"] + rows[2:])
+
     def test_counts_real_wait_returns_in_half_open_minutes(self):
         out = trace.observation(self.rows(), 42, 60000)
         self.assertEqual(len(out), 10)
