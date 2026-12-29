@@ -104,11 +104,18 @@ wait windows 0
                     raise ValueError('a keyboard event reached Bough')
                 if kinds.count('launch-request') != 1:
                     raise ValueError('no single outbound start request was observed')
-                if pixels.crop(empty, 214, 262, 7, 24) == pixels.crop(titled, 214, 262, 7, 24):
-                    raise ValueError('the only window had title hollow but no title tile appeared')
-                title_ink = {pixel for row in pixels.crop(titled, 214, 262, 7, 24) for pixel in row}
-                if len(title_ink) < 2:
-                    raise ValueError('the only window had title hollow but the bar tile has no text ink')
+                # The only window is genuinely titled hollow. Its focused title tile uses the
+                # fixture theme's blue fill and white ink, unlike a launch status or the bar's name.
+                # The title lane can still be in either position if the independent receipt lags.
+                def title_tile_in(picture):
+                    for left in (214, 462):
+                        colours = {pixel for row in pixels.crop(picture, left, left + 48, 7, 24) for pixel in row}
+                        if {'2476d8', 'ffffff'} <= colours:
+                            return True
+                    return False
+
+                if title_tile_in(empty) or not title_tile_in(titled):
+                    raise ValueError('the only window had title hollow but its focused title tile did not appear')
                 if kinds.count('launch-started') != 1:
                     raise ValueError('no single matching successful launch receipt was observed')
             except (OSError, ValueError, subprocess.SubprocessError):
