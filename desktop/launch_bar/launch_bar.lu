@@ -8,6 +8,7 @@ use timber.letters
 
 /// Terminal bezel with a prompt.
 pub const TERMINAL: int = 1
+
 /// Tabbed folder.
 pub const FOLDER: int = 2
 
@@ -34,7 +35,15 @@ pub struct Layout {
 fn px(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
 
 /// The pin and status lanes claim space before the window strip can use it.
-pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin], message: bool) -> Layout {
+pub fn layout(
+    w: int,
+    h: int,
+    num: int,
+    den: int,
+    clock_x: int,
+    pins: List[Pin],
+    message: bool,
+) -> Layout {
     let empty = bough.Box { x: 0, y: 0, width: 0, height: 0 }
     var tiles = List[Tile]()
     if num < 1 || den < 1 then return Layout { tiles: tiles, status: empty, strip_x: 0 }
@@ -47,15 +56,20 @@ pub fn layout(w: int, h: int, num: int, den: int, clock_x: int, pins: List[Pin],
     if high > 0 && y + high <= h - 1 && wide > 0 {
         for pin in pins {
             if x + wide > right then break
-            (mut tiles).push(Tile { pin: copy pin, box: bough.Box { x: x, y: y, width: wide, height: high } })
+            (mut tiles).push(Tile {
+                pin: copy pin,
+                box: bough.Box { x: x, y: y, width: wide, height: high },
+            })
             x += wide + gap
         }
     }
     let room = right - x
     let wanted = px(248, num, den)
-    let status = if message && tiles.len > 0 && room > 0 {
+    let status = if message && room > 0 {
         bough.Box { x: x, y: y, width: if room < wanted then room else wanted, height: high }
-    } else { empty }
+    } else {
+        empty
+    }
     let strip_x = x + status.width
     Layout { tiles: tiles, status: status, strip_x: strip_x }
 }
@@ -99,7 +113,15 @@ fn rect(mut image: pigment.Bitmap, x: int, y: int, width: int, height: int, ink:
     pigment.fill(mut image, pigment.area(image), pigment.rect(x, y, width, height), ink)
 }
 
-fn text(mut image: pigment.Bitmap, mut face: letters.Face, x: int, y: int, limit: int, label: str, ink: pigment.Color) {
+fn text(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    x: int,
+    y: int,
+    limit: int,
+    label: str,
+    ink: pigment.Color,
+) {
     let bytes = letters.fit(face, label, 0, limit, false).bytes()
     letters.draw(mut image, pigment.area(image), x, y, bytes, 0, bytes.len, mut face, ink)
 }
@@ -107,24 +129,54 @@ fn text(mut image: pigment.Bitmap, mut face: letters.Face, x: int, y: int, limit
 // Hand drawn on a 14×12 point grid: a terminal bezel with a prompt and a tabbed folder.
 fn stencil(picture: int) -> List[str] {
     if picture == TERMINAL {
-        return [".############.", "#............#", "#............#", "#..#.........#",
-                "#...#........#", "#....#.......#", "#...#........#", "#..#.........#",
-                "#.....####...#", "#............#", "#............#", ".############."]
+        return [
+            ".############.",
+            "#............#",
+            "#............#",
+            "#..#.........#",
+            "#...#........#",
+            "#....#.......#",
+            "#...#........#",
+            "#..#.........#",
+            "#.....####...#",
+            "#............#",
+            "#............#",
+            ".############.",
+        ]
     }
     if picture == FOLDER {
-        return [".#####........", "#.....#.......", "#......######.", "#............#",
-                "##############", "#............#", "#............#", "#............#",
-                "#............#", "#............#", "#............#", ".############."]
+        return [
+            ".#####........",
+            "#.....#.......",
+            "#......######.",
+            "#............#",
+            "##############",
+            "#............#",
+            "#............#",
+            "#............#",
+            "#............#",
+            "#............#",
+            "#............#",
+            ".############.",
+        ]
     }
     []
 }
 
-fn icon(mut image: pigment.Bitmap, picture: int, left: int, top: int, num: int, den: int, ink: pigment.Color) {
+fn icon(
+    mut image: pigment.Bitmap,
+    picture: int,
+    left: int,
+    top: int,
+    num: int,
+    den: int,
+    ink: pigment.Color,
+) {
     let rows = stencil(picture)
     for y in 0..rows.len {
         let row = rows[y].bytes()
         for x in 0..row.len {
-            if (row[x] as int) != 35 then continue
+            if row[x] as int != 35 then continue
             let dx = px(x, num, den)
             let dy = px(y, num, den)
             let width = px(x + 1, num, den) - dx
@@ -135,13 +187,32 @@ fn icon(mut image: pigment.Bitmap, picture: int, left: int, top: int, num: int, 
 }
 
 /// Draw the planned pins and non-interactive message into the bar's frame.
-pub fn draw(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: int, den: int, dark: bool, waiting: str, message: str) {
+pub fn draw(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    l: Layout,
+    num: int,
+    den: int,
+    dark: bool,
+    waiting: str,
+    message: str,
+) {
     draw_at(mut image, mut face, l, num, den, dark, waiting, message, 0)
 }
 
 /// Paint the same controls into a partial buffer whose left edge is `origin`.
-pub fn draw_at(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num: int, den: int, dark: bool, waiting: str, message: str, origin: int) {
-    if l.tiles.len == 0 then return
+pub fn draw_at(
+    mut image: pigment.Bitmap,
+    mut face: letters.Face,
+    l: Layout,
+    num: int,
+    den: int,
+    dark: bool,
+    waiting: str,
+    message: str,
+    origin: int,
+) {
+    if l.tiles.len == 0 && l.status.width == 0 then return
     let palette = theme.usual()
     let line = rgb(palette, dark, theme.LINE)
     let fill = rgb(palette, dark, theme.STRIP)
@@ -156,12 +227,35 @@ pub fn draw_at(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num
         let pending = tile.pin.unit == waiting
         let mark = if pending then copy ink else copy line
         rect(mut image, r.x, r.y, r.width, r.height, mark)
-        rect(mut image, r.x + border, r.y + border, r.width - 2 * border, r.height - 2 * border, fill)
+        rect(
+            mut image,
+            r.x + border,
+            r.y + border,
+            r.width - 2 * border,
+            r.height - 2 * border,
+            fill,
+        )
         let inset = px(7, num, den)
-        icon(mut image, tile.pin.picture, r.x + inset, r.y + (r.height - px(12, num, den)) / 2, num, den, ink)
+        icon(
+            mut image,
+            tile.pin.picture,
+            r.x + inset,
+            r.y + (r.height - px(12, num, den)) / 2,
+            num,
+            den,
+            ink,
+        )
         let words = px(26, num, den)
         if r.height >= glyph_h {
-            text(mut image, mut face, r.x + words, r.y + (r.height - glyph_h) / 2, r.width - words - inset, tile.pin.label, ink)
+            text(
+                mut image,
+                mut face,
+                r.x + words,
+                r.y + (r.height - glyph_h) / 2,
+                r.width - words - inset,
+                tile.pin.label,
+                ink,
+            )
         }
         if pending {
             var dash = r.x + inset
@@ -179,6 +273,14 @@ pub fn draw_at(mut image: pigment.Bitmap, mut face: letters.Face, l: Layout, num
     r.x -= origin
     let inset = px(8, num, den)
     if r.width > 2 * inset && r.height >= glyph_h {
-        text(mut image, mut face, r.x + inset, r.y + (r.height - glyph_h) / 2, r.width - 2 * inset, message, quiet)
+        text(
+            mut image,
+            mut face,
+            r.x + inset,
+            r.y + (r.height - glyph_h) / 2,
+            r.width - 2 * inset,
+            message,
+            quiet,
+        )
     }
 }

@@ -73,7 +73,7 @@ fn test_a_message_has_its_place_in_a_bar_without_buttons() {
         assert(false)
         return
     }
-    var image = pigment.bitmap(1280, 32, pigment.BGRX) else {
+    var image = pigment.bitmap(360, 32, pigment.BGRX) else {
         assert(false)
         return
     }

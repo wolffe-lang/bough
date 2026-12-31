@@ -310,19 +310,9 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
         box.x,
         bar.has_windows && two,
     )
-    let pins = if two {
-        launch_bar.layout(
-            got.width,
-            got.height,
-            got.scale_num,
-            got.scale_den,
-            box.x,
-            bar.pins,
-            false,
-        ).tiles.len
-    } else {
-        0
-    }
+    // The room for the buttons, and for what a start or the end of the
+    // session says, whether the buttons are drawn or the dock holds them.
+    let pins = if two { bar.pins.len } else { 0 }
     let lane = if pins > 0 {
         launch_bar.lane(got.width, got.height, got.scale_num, got.scale_den, box.x)
     } else {
@@ -373,7 +363,7 @@ fn pin_layout(p: Picture, pins: List[launch_bar.Pin], message: bool) -> launch_b
 }
 
 fn title_layout(p: Picture, pins: launch_bar.Layout) -> window_bar.Layout {
-    if pins.tiles.len == 0 then return copy p.strip
+    if pins.tiles.len == 0 && pins.status.width == 0 then return copy p.strip
     window_bar.layout_from(
         p.width,
         p.height,
