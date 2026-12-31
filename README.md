@@ -38,9 +38,11 @@ Bough shows Hollow and Glade in that order when the session offers their units. 
 
 Press and release the same button to ask the manager to start that program. The waiting mark means the request was accepted, not that it started. A matching completion clears it; a failure leaves a brief message without taking focus. The launcher does not run commands itself, retry starts, or poll the catalogue. A successful start does not promise a window. A searchable app list and installed-app discovery are not included.
 
-## End Session
+## The wolf's menu and End Session
 
-The wolf at the right end of the bar, or Super+M, opens a sheet over the desktop with one item, End Session, and then asks again with Cancel in focus. A click on an answer counts when the button went down and up on it. The item stands where the question has Cancel, so a second click in the same place ends nothing. A press on the wolf closes the sheet again. With the keyboard, Tab or the arrows move the focus, Return answers, Escape leaves. A held or repeated Return never answers. While Horizon asks programs to close, the bar names the one being asked, and Super+M offers Cancel and End now, again with Cancel in focus. A program that refuses stops the end and the bar says which. The bar itself still never takes the keyboard; only the sheet does, while it is up. The line in the bar needs at least one program button.
+A press on the wolf at the right end of the bar opens a menu under it: About Aurora and End Session. Choose with a click, by letting go of the same press on an item, or with the arrows and Return. Escape, a press elsewhere, or one more press on the wolf closes it. About says which kernel the system has and when it was made, from `/etc/pax-release`, or that the system does not say.
+
+End Session asks on a sheet over the desktop, with Cancel in focus. Super+M opens that sheet from the keyboard, with one item before the question. A click on an answer counts when the button went down and up on it. The item stands where the question has Cancel, so a second click in the same place ends nothing. A press on the wolf closes the sheet. With the keyboard, Tab or the arrows move the focus, Return answers, Escape leaves. A held or repeated Return never answers. While Horizon asks programs to close, the bar names the one being asked, and Super+M or the wolf offers Cancel and End now, again with Cancel in focus. A program that refuses stops the end and the bar says which. The bar itself still never takes the keyboard; only the sheet does, while it is up. The line in the bar needs at least one program button.
 
 ## Dock
 

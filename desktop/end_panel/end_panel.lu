@@ -5,6 +5,7 @@
 use end_session
 use far
 use pigment
+use present
 use sheet_box
 use theme
 use timber.letters
@@ -12,6 +13,11 @@ use timber.letters
 const WIDE: int = 340
 
 const HIGH: int = 104
+
+// Each line under the title makes it so much higher; the first begins there.
+const LINE: int = 18
+
+const FIRST: int = 42
 
 /// The overlay while it is up, and the key press still to be answered.
 pub struct Sheet {
@@ -57,13 +63,15 @@ pub fn decline(mut c: far.Connection, serial: u64) -> bool {
 }
 
 /// Put the overlay on an output. The key press `wanted` is answered with it
-/// once it has a picture, so that keys typed meanwhile reach it.
+/// once it has a picture, so that keys typed meanwhile reach it. It has room
+/// for that many `lines` under its title.
 pub fn open(
     mut c: far.Connection,
     mut s: Sheet,
     output: int,
     num: int,
     den: int,
+    lines: int,
     wanted: u64,
 ) -> bool {
     if s.panel != 0 then return false
@@ -79,7 +87,7 @@ pub fn open(
         gap: 0,
         inset: 0,
         width: px(WIDE, num, den),
-        height: px(HIGH, num, den),
+        height: px(HIGH + lines * LINE, num, den),
         keep: 0,
     }
     if !far.panel_place(mut c.client, panel, spot) then return false
@@ -111,15 +119,14 @@ pub fn close(mut c: far.Connection, mut s: Sheet) -> bool {
 }
 
 fn want(mut c: far.Connection, mut s: Sheet) -> bool {
-    let p = far.desk_make_pool(mut c.client, far.root_desk(c.client), size(s))
+    let p = far.desk_make_pool(
+        mut c.client,
+        far.root_desk(c.client),
+        present.bytes(s.width, s.height),
+    )
     if p.id == 0 then return false
     s.pool = p.id
     true
-}
-
-fn size(s: Sheet) -> int {
-    let bytes = s.width * s.height * 4
-    if bytes < 4096 then 4096 else bytes
 }
 
 /// The server's size for the sheet.
@@ -180,7 +187,7 @@ fn middle(
     letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
 }
 
-fn paint(s: Sheet, v: end_session.View, dark: bool) -> List[u32] ! {no_memory} {
+fn paint(s: Sheet, v: end_session.View, lines: List[str], dark: bool) -> List[u32] ! {no_memory} {
     var face = letters.face(s.num, s.den) else return no_memory
     var image = pigment.bitmap(s.width, s.height, pigment.BGRX) else {
         letters.end(take face)
@@ -196,6 +203,10 @@ fn paint(s: Sheet, v: end_session.View, dark: bool) -> List[u32] ! {no_memory} {
     let pad = px(16, s.num, s.den)
     let glyph = letters.height(face, 0)
     middle(mut image, mut face, pad, px(20, s.num, s.den), s.width - 2 * pad, v.title, ink)
+    for i in 0..lines.len {
+        let y = px(FIRST + i * LINE, s.num, s.den)
+        middle(mut image, mut face, pad, y, s.width - 2 * pad, lines[i], ink)
+    }
     for i in 0..answers(v) {
         let at = sheet_box.answer(s.width, s.height, s.num, s.den, i)
         let chosen = i == v.focus
@@ -260,44 +271,16 @@ pub fn ready(
     mut s: Sheet,
     got: far.PoolReady,
     v: end_session.View,
+    lines: List[str],
     revision: int,
     dark: bool,
 ) -> bool {
-    let bytes = size(s)
-    var file = far.open_memory(got.memory, bytes) else |_| return false
-    let pixels = paint(s, v, dark) else |_| {
-        far.close_memory(take file)
-        return false
-    }
-    let image = far.Image { offset: 0, stride: s.width * 4, width: s.width, height: s.height }
-    var okay = true
-    far.write_pixels(mut file, image, pixels, 0, 0, s.width, s.height) else |_| { okay = false }
-    far.close_memory(take file)
-    if !okay then return false
-    let pool = far.PoolId { id: s.pool }
+    let pixels = paint(s, v, lines, dark) else |_| return false
     let surface = far.SurfaceId { id: s.surface }
-    if !far.pool_opened(mut c.client, pool) then return false
-    let buffer = far.pool_make_buffer(
-        mut c.client,
-        pool,
-        0,
-        s.width,
-        s.height,
-        s.width * 4,
-        far.FORMAT_BGRX,
-    )
-    if buffer.id == 0 then return false
-    if s.accept != 0 {
-        if !far.surface_accept(mut c.client, surface, s.accept) then return false
-        s.accept = 0
-    }
-    if !far.surface_attach(mut c.client, surface, buffer) then return false
-    if !far.surface_damage(mut c.client, surface, [far.Rect { x: 0, y: 0, width: s.width, height: s.height }]) then return false
-    if !far.surface_commit(mut c.client, surface) then return false
-    // The server keeps the bytes while the committed picture needs them.
-    if !far.buffer_end(mut c.client, buffer) || !far.pool_end(mut c.client, pool) {
+    if !present.picture(mut c, surface, got, s.width, s.height, s.accept, pixels) {
         return false
     }
+    s.accept = 0
     s.pool = 0
     s.drawn = revision
     if s.wanted != 0 {

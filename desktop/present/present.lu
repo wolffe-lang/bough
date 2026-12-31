@@ -1,0 +1,48 @@
+//! Pictures that are shown once and seldom: each gets a pool of its own, which
+//! is given back when the picture stands on its surface.
+
+use far
+
+/// How large a pool for a picture of this size is.
+pub fn bytes(width: int, height: int) -> int {
+    let all = width * height * 4
+    if all < 4096 then 4096 else all
+}
+
+/// Show this picture in the pool that has arrived. `accept` is the configure that it answers, or 0.
+pub fn picture(
+    mut c: far.Connection,
+    surface: far.SurfaceId,
+    got: far.PoolReady,
+    width: int,
+    height: int,
+    accept: u64,
+    pixels: List[u32],
+) -> bool {
+    var file = far.open_memory(got.memory, bytes(width, height)) else |_| return false
+    let image = far.Image { offset: 0, stride: width * 4, width: width, height: height }
+    var okay = true
+    far.write_pixels(mut file, image, pixels, 0, 0, width, height) else |_| { okay = false }
+    far.close_memory(take file)
+    if !okay then return false
+    let pool = far.PoolId { id: got.object }
+    if !far.pool_opened(mut c.client, pool) then return false
+    let buffer = far.pool_make_buffer(
+        mut c.client,
+        pool,
+        0,
+        width,
+        height,
+        width * 4,
+        far.FORMAT_BGRX,
+    )
+    if buffer.id == 0 then return false
+    if accept != 0 && !far.surface_accept(mut c.client, surface, accept) then return false
+    let whole = far.Rect { x: 0, y: 0, width: width, height: height }
+    // The server keeps the bytes while the committed picture needs them.
+    far.surface_attach(mut c.client, surface, buffer) &&
+        far.surface_damage(mut c.client, surface, [whole]) &&
+        far.surface_commit(mut c.client, surface) &&
+        far.buffer_end(mut c.client, buffer) &&
+        far.pool_end(mut c.client, pool)
+}

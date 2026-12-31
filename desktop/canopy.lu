@@ -2,6 +2,7 @@
 //!
 //! Canopy's first surface: a passive Bough on the first usable output.
 
+use about
 use bough
 use bough_panel
 use bough_paint
@@ -25,6 +26,8 @@ use timber.letters
 use window_bar
 use window_strip
 use wolf_mark
+use wolf_menu
+use wolf_panel
 
 struct Output {
     id: int,
@@ -94,6 +97,7 @@ struct Bar {
     wolf: bough.Box,
     wolf_down: bool,
     left_sheet: bool,
+    menu: wolf_panel.Panel,
     dock: dock_panel.State,
     /// The dock is switched off, or could not be shown: then the bar keeps its
     /// buttons for the programs.
@@ -150,6 +154,7 @@ fn blank(pins: List[launch_bar.Pin], offered: List[dock.Program], icons: str) ->
         wolf: bough.Box { x: 0, y: 0, width: 0, height: 0 },
         wolf_down: false,
         left_sheet: false,
+        menu: wolf_panel.none(),
         dock: dock_panel.new(offered, icons),
         dock_off: (env.get("CANOPY_DOCK") else "") == "off",
         dock_failed: false,
@@ -249,6 +254,7 @@ fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
 fn retire(mut c: far.Connection, mut bar: Bar) -> bool {
     if !discard_pool(mut c, mut bar) || !stop_clock(mut c, mut bar) then return false
     end_session.dismiss(mut bar.ending)
+    if !wolf_panel.close(mut c, mut bar.menu) then return false
     if !end_panel.close(mut c, mut bar.sheet) then return false
     if !dock_panel.close(mut c, mut bar.dock) then return false
     if bar.panel != 0 && !far.panel_end(mut c.client, far.PanelId { id: bar.panel }) then return false
@@ -764,12 +770,31 @@ fn point_of(bar: Bar) -> window_bar.Hit {
     window_bar.hit(live_strip(bar), bar.buffers.list, bar.pointer_x, bar.pointer_y)
 }
 
+// What stands under the title of the sheet: only About has something.
+fn sheet_lines(bar: Bar) -> List[str] {
+    if end_session.view(bar.ending).open != end_session.ABOUT then return List[str]()
+    about.lines(fs.read_text(about.RELEASE) else "")
+}
+
+// The menu goes, and what was chosen in it comes.
+fn chosen(mut c: far.Connection, mut bar: Bar, what: int) -> bool {
+    if what == wolf_menu.NONE then return true
+    if !wolf_panel.close(mut c, mut bar.menu) then return false
+    let up = if what == wolf_menu.ABOUT {
+        end_session.about(mut bar.ending)
+    } else {
+        what == wolf_menu.END && end_session.ask(mut bar.ending)
+    }
+    !up || open_sheet(mut c, mut bar, 0)
+}
+
 // Put the sheet on the bar's output. `serial` is the menu key's, or 0.
 fn open_sheet(mut c: far.Connection, mut bar: Bar, serial: u64) -> bool {
     for i in 0..bar.outputs.len {
         let out = copy bar.outputs[i]
         if out.id == bar.on {
-            return end_panel.open(mut c, mut bar.sheet, out.id, out.num, out.den, serial)
+            let lines = sheet_lines(bar).len
+            return end_panel.open(mut c, mut bar.sheet, out.id, out.num, out.den, lines, serial)
         }
     }
     end_session.dismiss(mut bar.ending)
@@ -794,6 +819,8 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
             let p = far.as_pointer_motion(e) else |_| return false
             bar.pointer_x = p.x
             bar.pointer_y = p.y
+            let item = wolf_panel.from_bar(bar.menu, p.x, p.y)
+            wolf_panel.over(mut bar.menu, item)
         } else if e.kind == far.POINTER_BUTTON {
             let p = far.as_pointer_button(e) else |_| return false
             if p.button != 0 then return true
@@ -801,7 +828,25 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
             if p.down {
                 // A press that took the keyboard from the sheet has closed it.
                 bar.wolf_down = wolf && !bar.left_sheet
+                if bar.wolf_down && end_session.is_idle(bar.ending) {
+                    bar.wolf_down = false
+                    let at = copy bar.buffers.picture
+                    return wolf_panel.open(
+                        mut c,
+                        mut bar.menu,
+                        bar.surface,
+                        bar.wolf,
+                        at.num,
+                        at.den,
+                        p.serial,
+                    )
+                }
             } else {
+                // The button that opened the menu may be let go on an item.
+                let item = wolf_panel.from_bar(bar.menu, bar.pointer_x, bar.pointer_y)
+                if item >= 0 {
+                    return chosen(mut c, mut bar, wolf_menu.release(bar.menu.menu, item))
+                }
                 let opens = wolf && bar.wolf_down
                 bar.wolf_down = false
                 if opens && end_session.summon(mut bar.ending) then return open_sheet(mut c, mut bar, 0)
@@ -922,6 +967,7 @@ fn wanted(mut c: far.Connection, mut bar: Bar, got: far.ShellShowWanted) -> bool
         return dock_panel.summon(mut c, mut bar.dock, got.serial)
     }
     let offered = got.name == "menus" && bar.on != 0 && far.root_closing(c.client).id != 0
+    if !wolf_panel.close(mut c, mut bar.menu) then return false
     if !offered || !end_session.summon(mut bar.ending) then return end_panel.decline(mut c, got.serial)
     open_sheet(mut c, mut bar, got.serial)
 }
@@ -955,6 +1001,8 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     let now = time.monotonic_ns() / 1000000
     var mine = true
     var okay = true
+    let picked = wolf_panel.event(mut c, mut bar.menu, e, bar.dark) else |_| return false
+    if !chosen(mut c, mut bar, picked) then return false
     let pointed = end_panel.point(mut bar.sheet, mut bar.ending, e) else |_| return false
     if pointed != end_session.NONE && !answer(mut c, mut bar, pointed) then return false
     if e.kind == far.SHELL_SHOW_WANTED {
@@ -973,6 +1021,7 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
                 mut bar.sheet,
                 got,
                 end_session.view(bar.ending),
+                sheet_lines(bar),
                 end_session.revision(bar.ending),
                 bar.dark,
             )
@@ -1006,6 +1055,7 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     if e.kind != far.KEYBOARD_LEAVE { bar.left_sheet = false }
     if !okay then return false
     if before != end_session.revision(bar.ending) { bar.windows_dirty = true }
+    if !wolf_panel.redraw(mut c, mut bar.menu) then return false
     if end_session.view(bar.ending).open == end_session.CLOSED then return end_panel.close(mut c, mut bar.sheet)
     end_panel.redraw(mut c, mut bar.sheet, end_session.revision(bar.ending))
 }

@@ -1,0 +1,243 @@
+//! The menu under the wolf on the screen: a popup of the bar that has the
+//! keyboard and the pointer while it is open. The server closes it for a
+//! press elsewhere and draws its corners and its shadow.
+
+use bough
+use far
+use pigment
+use present
+use theme
+use timber.letters
+use wolf_menu
+
+// The room between the wolf and the menu, in points.
+const GAP: int = 4
+
+/// The popup while it is open, and where the pointer is.
+pub struct Panel {
+    menu: wolf_menu.Menu,
+    popup: int,
+    surface: int,
+    pool: int,
+    accept: u64,
+    /// Where it stands on the bar.
+    left: int,
+    top: int,
+    width: int,
+    height: int,
+    num: int,
+    den: int,
+    drawn: int,
+    pointer: int,
+    x: int,
+    y: int,
+}
+
+/// No menu.
+pub fn none() -> Panel {
+    Panel {
+        menu: wolf_menu.new(),
+        popup: 0,
+        surface: 0,
+        pool: 0,
+        accept: 0,
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        num: 1,
+        den: 1,
+        drawn: -1,
+        pointer: 0,
+        x: 0,
+        y: 0,
+    }
+}
+
+/// Whether it is open.
+pub fn is_open(p: Panel) -> bool { p.popup != 0 }
+
+fn px(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
+
+/// Open it under the wolf, for the press with this serial.
+pub fn open(
+    mut c: far.Connection,
+    mut p: Panel,
+    bar: int,
+    wolf: bough.Box,
+    num: int,
+    den: int,
+    serial: u64,
+) -> bool {
+    if p.popup != 0 then return true
+    let surface = far.desk_make_surface(mut c.client, far.root_desk(c.client))
+    if surface.id == 0 then return false
+    let size = wolf_menu.size(num, den)
+    let place = far.Placement {
+        anchor: far.Rect { x: wolf.x, y: wolf.y, width: wolf.width, height: wolf.height },
+        side: far.SIDE_BELOW,
+        align: far.ALIGN_END_EDGE,
+        gap: px(GAP, num, den),
+        width: size.width,
+        height: size.height,
+    }
+    let popup = far.desk_make_popup(
+        mut c.client,
+        far.root_desk(c.client),
+        surface,
+        far.SurfaceId { id: bar },
+        far.POPUP_KIND_MENU,
+        place,
+        serial,
+    )
+    if popup.id == 0 then return false
+    p.popup = popup.id
+    p.surface = surface.id
+    p.accept = 0
+    p.width = 0
+    p.num = num
+    p.den = den
+    p.drawn = -1
+    p.pointer = 0
+    p.menu.marked = -1
+    true
+}
+
+/// Take it away; the keyboard goes back to where it was.
+pub fn close(mut c: far.Connection, mut p: Panel) -> bool {
+    if p.popup == 0 then return true
+    var okay = true
+    if p.pool != 0 { okay = far.pool_end(mut c.client, far.PoolId { id: p.pool }) }
+    okay = far.popup_end(mut c.client, far.PopupId { id: p.popup }) && okay
+    okay = far.surface_end(mut c.client, far.SurfaceId { id: p.surface }) && okay
+    p.popup = 0
+    p.surface = 0
+    p.pool = 0
+    p.pointer = 0
+    okay
+}
+
+fn want(mut c: far.Connection, mut p: Panel) -> bool {
+    let pool = far.desk_make_pool(
+        mut c.client,
+        far.root_desk(c.client),
+        present.bytes(p.width, p.height),
+    )
+    p.pool = pool.id
+    pool.id != 0
+}
+
+/// Ask for a new picture if the shown one is behind.
+pub fn redraw(mut c: far.Connection, mut p: Panel) -> bool {
+    if p.popup == 0 || p.width == 0 || p.pool != 0 || p.drawn == p.menu.revision then return true
+    want(mut c, mut p)
+}
+
+/// The pointer is there on the bar while the button is still down that
+/// opened the menu: the item under it, or -1.
+pub fn from_bar(p: Panel, x_fixed: int, y_fixed: int) -> int {
+    if p.popup == 0 || p.width == 0 || x_fixed < 0 || y_fixed < 0 then return -1
+    wolf_menu.hit(p.num, p.den, x_fixed / 256 - p.left, y_fixed / 256 - p.top)
+}
+
+/// Mark the item under the pointer, or none.
+pub fn over(mut p: Panel, at: int) {
+    if p.popup != 0 { wolf_menu.over(mut p.menu, at) }
+}
+
+fn pointed(p: Panel) -> int {
+    if p.pointer == 0 || p.x < 0 || p.y < 0 then return -1
+    wolf_menu.hit(p.num, p.den, p.x / 256, p.y / 256)
+}
+
+/// What an event does to the open menu; what was chosen. It is still open
+/// after that.
+pub fn event(mut c: far.Connection, mut p: Panel, e: far.Event, dark: bool) -> int ! {broken} {
+    if p.popup == 0 then return wolf_menu.NONE
+    if e.kind == far.POPUP_DISMISSED && e.object == p.popup {
+        if !close(mut c, mut p) then return broken
+    } else if e.kind == far.POPUP_PLACED && e.object == p.popup {
+        let got = far.as_popup_placed(e) else |_| return broken
+        p.left = got.x
+        p.top = got.y
+    } else if e.kind == far.SURFACE_CONFIGURE && e.object == p.surface {
+        let got = far.as_surface_configure(e) else |_| return broken
+        if p.pool != 0 && !far.pool_end(mut c.client, far.PoolId { id: p.pool }) then return broken
+        p.accept = got.serial
+        p.width = got.width
+        p.height = got.height
+        p.num = got.scale_num
+        p.den = got.scale_den
+        if !want(mut c, mut p) then return broken
+    } else if e.kind == far.POOL_READY && e.object == p.pool {
+        let got = far.as_pool_ready(e) else |_| return broken
+        let pixels = paint(p, dark) else |_| return broken
+        let surface = far.SurfaceId { id: p.surface }
+        if !present.picture(mut c, surface, got, p.width, p.height, p.accept, pixels) {
+            return broken
+        }
+        p.accept = 0
+        p.pool = 0
+        p.drawn = p.menu.revision
+    } else if e.kind == far.KEYBOARD_KEY {
+        let got = far.as_keyboard_key(e) else |_| return broken
+        return wolf_menu.key(mut p.menu, got.symbol, got.press)
+    } else if e.kind == far.POINTER_ENTER {
+        let got = far.as_pointer_enter(e) else |_| return broken
+        p.pointer = if got.surface.id == p.surface then e.object else 0
+        p.x = got.x
+        p.y = got.y
+        over(mut p, pointed(p))
+    } else if p.pointer != 0 && e.object == p.pointer {
+        if e.kind == far.POINTER_LEAVE || e.kind == far.POINTER_GONE {
+            p.pointer = 0
+            over(mut p, -1)
+        } else if e.kind == far.POINTER_MOTION {
+            let got = far.as_pointer_motion(e) else |_| return broken
+            p.x = got.x
+            p.y = got.y
+            over(mut p, pointed(p))
+        } else if e.kind == far.POINTER_BUTTON {
+            let got = far.as_pointer_button(e) else |_| return broken
+            if got.button == 0 && !got.down then return wolf_menu.release(p.menu, pointed(p))
+        }
+    }
+    wolf_menu.NONE
+}
+
+fn rgb(word: int) -> pigment.Color {
+    pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
+}
+
+fn paint(p: Panel, dark: bool) -> List[u32] ! {no_memory} {
+    var face = letters.face(p.num, p.den) else return no_memory
+    var image = pigment.bitmap(p.width, p.height, pigment.BGRX) else {
+        letters.end(take face)
+        return no_memory
+    }
+    let palette = theme.usual()
+    let a = pigment.area(image)
+    let fill = rgb(theme.colour(palette, dark, theme.STRIP))
+    pigment.fill(mut image, a, pigment.rect(0, 0, p.width, p.height), fill)
+    let high = letters.height(face, 0)
+    for at in 0..wolf_menu.COUNT {
+        let r = wolf_menu.item(p.num, p.den, at)
+        let marked = at == p.menu.marked
+        if marked {
+            let mark = rgb(theme.colour(palette, dark, theme.FILL))
+            pigment.fill(mut image, a, pigment.rect(r.x, r.y, r.width, r.height), mark)
+        }
+        let ink = rgb(theme.colour(palette, dark, if marked then theme.ON_FILL else theme.TEXT))
+        let inset = px(8, p.num, p.den)
+        let text = letters.fit(face, wolf_menu.label(at), 0, r.width - 2 * inset, false).bytes()
+        let y = r.y + (r.height - high) / 2
+        letters.draw(mut image, a, r.x + inset, y, text, 0, text.len, mut face, ink)
+    }
+    var pixels = List[u32]()
+    for row in 0..p.height {
+        for column in 0..p.width { (mut pixels).push(pigment.pixel(image, column, row) as u32) }
+    }
+    pigment.end_bitmap(take image)
+    letters.end(take face)
+    pixels
+}
