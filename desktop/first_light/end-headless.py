@@ -13,46 +13,46 @@ HERE = Path(__file__).resolve().parent
 
 SCENARIO = r'''limit 8000
 wait shell 1
-wait panels 1
+wait panels 2
 pause 300
 save {baseline}
 key super+m
-wait panels 2
+wait panels 3
 type \e
-wait panels 1
-key super+m
 wait panels 2
+key super+m
+wait panels 3
 type \n\n
-wait panels 1
+wait panels 2
 screen 128 16
 press left
 release left
 wait windows 1
 pause 500
 key super+m
-wait panels 2
+wait panels 3
 type \n\t\n
-wait panels 1
+wait panels 2
 pause 500
 save {refused}
 key super+m
-wait panels 2
+wait panels 3
 type \n\t\n
-wait panels 1
+wait panels 2
 pause 500
 key super+m
-wait panels 2
+wait panels 3
 type \n
-wait panels 1
+wait panels 2
 pause 500
 save {stayed}
 key super+m
-wait panels 2
+wait panels 3
 type \n\t\n
-wait panels 1
+wait panels 2
 pause 500
 key super+m
-wait panels 2
+wait panels 3
 say ending-now
 type \t\n
 pause 4000
@@ -77,7 +77,7 @@ def run(server, canopy, manager, probe, work):
     executable(wrapper, manager, '--catalogue', apps, '--programs', programs)
     # A button pressed before the manager has connected is refused, as it should
     # be. The bar is started only once the manager says it is ready, so that the
-    # scenario's `wait panels 1` covers both.
+    # scenario's `wait panels 2`, the bar and the dock, covers both.
     output = work / 'output'
     shell = work / 'shell'
     shell.write_text('#!/bin/sh\n'
