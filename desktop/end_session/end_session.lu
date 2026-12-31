@@ -1,6 +1,7 @@
-//! What the keyboard does to End Session: the menu, the question, and the
-//! wait for programs. The safe answer is in focus whenever a sheet opens or
-//! its subject changes, and only a fresh press of Return answers.
+//! What the keyboard and the mouse do to End Session: the menu, the question,
+//! and the wait for programs. The safe answer is in focus whenever a sheet
+//! opens or its subject changes. Only a fresh press of Return answers, or a
+//! button that went down and up on one answer.
 
 use far
 
@@ -107,6 +108,7 @@ fn load(bytes: List[byte]) -> str { str_from_utf8(copy bytes) else "" }
 fn show(mut s: State, open: int) {
     s.open = open
     s.focus = 0
+    s.armed = -1
     s.revision += 1
 }
 
@@ -164,6 +166,11 @@ pub fn key(mut s: State, symbol: int, press: int) -> int {
         return NONE
     }
     if symbol != RETURN && symbol != KEYPAD_RETURN then return NONE
+    choose(mut s)
+}
+
+// What the answer in focus means; what to send.
+fn choose(mut s: State) -> int {
     if s.open == MENU {
         show(mut s, CONFIRM)
         return NONE
@@ -184,12 +191,17 @@ pub fn key(mut s: State, symbol: int, press: int) -> int {
 }
 
 /// The pointer went down on this answer of the sheet, or on none with -1.
-pub fn press(mut s: State, at: int) { s.armed = -1 }
+pub fn press(mut s: State, at: int) { s.armed = at }
 
-/// The pointer was let go on this answer, or on none; what to send.
+/// The pointer was let go on this answer, or on none; what to send. It counts
+/// only on the answer that it went down on, while the sheet is the same.
 pub fn release(mut s: State, at: int) -> int {
+    let armed = s.armed
     s.armed = -1
-    NONE
+    if at < 0 || at != armed || s.open == CLOSED || s.phase == SENT then return NONE
+    if s.open == MENU && at != 0 then return NONE
+    s.focus = at
+    choose(mut s)
 }
 
 /// The request went out with this tag.
@@ -215,6 +227,7 @@ pub fn waiting(mut s: State, turn: u64, program: str, remaining: int) {
     s.turn = turn
     remember(mut s.program, program)
     s.focus = 0
+    s.armed = -1
     s.revision += 1
 }
 

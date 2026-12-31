@@ -2,9 +2,23 @@
 
 use bough
 
-/// The box of answer `at`, 0 or 1, on a sheet of this size.
+// In points: round the answers, between two, and how high one is.
+const PAD: int = 16
+
+const GAP: int = 12
+
+const HIGH: int = 32
+
+fn px(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
+
+/// The box of answer `at`, 0 or 1, on a sheet of this size. A menu's one item
+/// has the place of the first: a second click there finds Cancel.
 pub fn answer(width: int, height: int, num: int, den: int, at: int) -> bough.Box {
-    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+    let pad = px(PAD, num, den)
+    let gap = px(GAP, num, den)
+    let high = px(HIGH, num, den)
+    let wide = (width - 2 * pad - gap) / 2
+    bough.Box { x: pad + at * (wide + gap), y: height - pad - high, width: wide, height: high }
 }
 
 /// The answer at a fixed-point surface position, or -1. A sheet has `count`.
@@ -17,5 +31,12 @@ pub fn hit(
     x_fixed: int,
     y_fixed: int,
 ) -> int {
+    if x_fixed < 0 || y_fixed < 0 then return -1
+    let x = x_fixed / 256
+    let y = y_fixed / 256
+    for at in 0..count {
+        let r = answer(width, height, num, den, at)
+        if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height then return at
+    }
     -1
 }
