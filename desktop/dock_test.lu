@@ -170,3 +170,37 @@ fn test_the_icon_of_a_program() {
     assert(dock.icon_of("glade") == "files")
     assert(dock.icon_of("other.service") == "other")
 }
+
+// The same place for a name at two pixels a point.
+fn test_the_name_stands_over_its_item_at_two_pixels_a_point() {
+    let l = dock.layout(2560, 1440, 2, 1, 2, 0, false)
+    let at = dock.name_box(l, 0, 120, 32)
+    assert(at.width == 152 && at.height == 48)
+    assert(at.x == l.icons[0].x + 48 - 76 && at.y == 16)
+}
+
+// The keyboard moves through the buttons and says which one it chose. The
+// server gives the dock no keyboard yet; this is what it will do then.
+fn test_the_keyboard_moves_through_the_dock_and_chooses() {
+    let none = -1
+    assert(dock.key(none, dock.RIGHT, 3).item == 0 && dock.key(none, dock.LEFT, 3).item == 2)
+    assert(dock.key(0, dock.RIGHT, 3).item == 1 && dock.key(2, dock.RIGHT, 3).item == 0)
+    assert(dock.key(0, dock.LEFT, 3).item == 2 && dock.key(1, dock.TAB, 3).item == 2)
+    let chose = dock.key(1, dock.RETURN, 3)
+    assert(chose.item == 1 && chose.chosen == 1)
+    assert(dock.key(1, dock.KEYPAD_RETURN, 3).chosen == 1)
+    assert(dock.key(none, dock.RETURN, 3).chosen == -1 && dock.key(1, dock.RIGHT, 3).chosen == -1)
+    assert(dock.key(1, dock.ESCAPE, 3).item == -1)
+    assert(dock.key(1, 97, 3).item == 1 && dock.key(none, dock.RIGHT, 0).item == -1)
+}
+
+// A button with the keyboard's focus shows its name at once, whatever the
+// pointer rests on; without it the pointer's does, after its rest.
+fn test_the_name_is_that_of_the_keyboard_focus_or_of_the_rested_pointer() {
+    let resting = dock.hover(dock.Hover { item: -1, since: 0 }, 1, 1000)
+    assert(dock.shown_name(resting, -1, 1000) == -1)
+    assert(dock.shown_name(resting, -1, 1000 + dock.NAME_AFTER) == 1)
+    assert(dock.shown_name(resting, 2, 1000) == 2)
+    assert(dock.shown_name(resting, 0, 1000 + dock.NAME_AFTER) == 0)
+    assert(dock.shown_name(dock.Hover { item: -1, since: 0 }, -1, 5) == -1)
+}

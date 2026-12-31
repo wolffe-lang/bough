@@ -364,3 +364,39 @@ fn proper(name: str) -> str {
     let at = first - 97
     "{"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[at..at + 1]}{name[1..name.len]}"
 }
+
+/// The keys that move through the dock, as the server says them.
+pub const RETURN: int = 1114112 + 40
+
+/// Escape leaves the dock.
+pub const ESCAPE: int = 1114112 + 41
+
+/// Tab moves on, as Right does.
+pub const TAB: int = 1114112 + 43
+
+/// Right moves to the next button.
+pub const RIGHT: int = 1114112 + 79
+
+/// Left moves to the one before.
+pub const LEFT: int = 1114112 + 80
+
+/// The Enter of the keypad chooses too.
+pub const KEYPAD_RETURN: int = 1114112 + 88
+
+/// Where the keyboard's focus is after a key, and the item that the key chose,
+/// each -1 for none.
+pub struct Step {
+    pub item: int,
+    pub chosen: int,
+}
+
+/// A key pressed while `item` of `count` has the keyboard's focus, or -1.
+pub fn key(item: int, symbol: int, count: int) -> Step {
+    Step { item: -1, chosen: -1 }
+}
+
+/// The item whose name is shown: the one with the keyboard's focus `keyed`,
+/// or else the one the pointer has rested on, or -1.
+pub fn shown_name(h: Hover, keyed: int, now: int) -> int {
+    -1
+}
