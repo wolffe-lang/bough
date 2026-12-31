@@ -40,6 +40,7 @@ row window-strip "$WOLF" test --deny-warnings --native desktop/window_strip_test
 row launch "$WOLF" test --deny-warnings --native desktop/launch_action_test.lu desktop/launch_bar_test.lu \
     desktop/launch_catalogue_test.lu desktop/launch_wire_test.lu
 row end-session "$WOLF" test --deny-warnings --native desktop/end_session_test.lu
+row dock "$WOLF" test --deny-warnings --native desktop/dock_test.lu
 row clock-budget python3 -I -B desktop/first_light/clock_budget_test.py
 if [ "${1:-}" = --headless ]; then
     work=${BOUGH_HEADLESS_SCRATCH:-${RUNNER_TEMP:-$BOUGH_ROOT/target}}
