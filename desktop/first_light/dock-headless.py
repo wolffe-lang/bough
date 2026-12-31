@@ -71,8 +71,14 @@ def run(server, canopy, manager, probe, scale, work):
                      f'until grep -qs "horizon-manager: ready" {shlex.quote(str(output))}; do sleep 0.05; done\n'
                      'exec ' + shlex.join([str(canopy), '--catalogue', str(apps)]) + '\n')
     shell.chmod(0o700)
-    executable(programs / 'hollow', probe, 'app', state, 'decline')
-    executable(programs / 'glade', probe, 'app', other, 'decline')
+    # Each program notes that it was started before it becomes the probe, so the
+    # note is there once its window is. The probe's own note comes after it.
+    ran = {name: work / f'ran-{name}' for name in ('hollow', 'glade')}
+    for name, store in (('hollow', state), ('glade', other)):
+        script = programs / name
+        script.write_text(f'#!/bin/sh\necho started >>{shlex.quote(str(ran[name]))}\n'
+                          'exec ' + shlex.join([str(probe), 'app', str(store), 'decline']) + '\n')
+        script.chmod(0o700)
     before, named = work / 'before', work / 'named'
     # The middle of the first of two icons on a screen of 1024 by 769 points.
     scenario = work / 'scenario'
@@ -87,10 +93,9 @@ def run(server, canopy, manager, probe, scale, work):
     said = output.read_text(errors='replace')
     if got.returncode != 0 or 'started' not in said:
         raise ValueError(f'scale-{scale}: the click started nothing: status {got.returncode}: {said[-3000:]}')
-    if not (state / 'app-ready').exists():
-        raise ValueError(f'scale-{scale}: the clicked program never ran: {said[-3000:]}')
-    if not (other / 'app-ready').exists():
-        raise ValueError(f'scale-{scale}: the program chosen by keyboard never ran: {said[-3000:]}')
+    starts = {name: len(path.read_text().split()) if path.exists() else 0 for name, path in ran.items()}
+    if starts != {'hollow': 1, 'glade': 1}:
+        raise ValueError(f'scale-{scale}: the click and the keyboard did not start one of each: {starts}: {said[-3000:]}')
     # Where the bar had its first button, and its border, is bare.
     button = pixels(before, 96 * scale, 184 * scale, 4 * scale, 28 * scale)
     if len({colour for row in button for colour in row}) != 1:
