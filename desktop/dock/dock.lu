@@ -1,6 +1,31 @@
 //! The dock's arithmetic: what stands on it, where, and what a click means.
 //! Nothing here draws, talks to the server or reads a clock.
 
+// The plate and what stands on it, in points: the panel's size and the place
+// of the plate in it, the gap under the panel, the plate's corners, and each
+// icon with the room between two.
+const WIDE: int = 656
+
+const HIGH: int = 88
+
+const INSET: int = 8
+
+const DEEP: int = 72
+
+const UNDER: int = 4
+
+const ROUND: int = 22
+
+const SIDE: int = 16
+
+const PITCH: int = 60
+
+const SMALLEST: int = 44
+
+const GAP: int = 12
+
+const DOT: int = 4
+
 /// A program that the session offers to start.
 pub struct Program {
     pub unit: str,
@@ -61,13 +86,62 @@ pub const NAME_AFTER: int = 500_000_000
 /// run without being offered, in the order of their windows. `windows` has the
 /// one used last first. A window without a unit stands for none.
 pub fn items(programs: List[Program], windows: List[Window]) -> List[Item] {
-    List[Item]()
+    var out = List[Item]()
+    for p in programs {
+        (mut out).push(Item { unit: p.unit, label: p.label, window: used_last(windows, p.unit) })
+    }
+    for w in windows {
+        if w.unit == "" || holds(out, w.unit) { continue }
+        (mut out).push(Item { unit: w.unit, label: named(w.unit), window: w.id })
+    }
+    out
 }
 
 /// The dock of an output of w by h pixels at num / den pixels a point, with
 /// `count` items shown from `first` on. In a tiled workspace there is none.
 pub fn layout(w: int, h: int, num: int, den: int, count: int, first: int, tiled: bool) -> Layout {
-    nothing()
+    if num < 1 || den < 1 || tiled || count < 1 then return nothing()
+    // In points first; a screen may be narrower than the whole panel.
+    let across = w * den / num
+    let panel_w = if across < WIDE then across else WIDE
+    let plate_w = panel_w - 2 * INSET
+    let free = plate_w - 2 * SIDE
+    if free < SMALLEST then return nothing()
+    var pitch = free / count
+    if pitch > PITCH { pitch = PITCH }
+    var shown = count
+    if pitch < SMALLEST {
+        pitch = SMALLEST
+        shown = free / pitch
+    }
+    var begin = first
+    if begin > count - shown { begin = count - shown }
+    if begin < 0 { begin = 0 }
+    let icon = pitch - GAP
+    let wide = px(panel_w, num, den)
+    let high = px(HIGH, num, den)
+    var out = Layout {
+        panel: Box {
+            x: (w - wide) / 2,
+            y: h - high - px(UNDER, num, den),
+            width: wide,
+            height: high,
+        },
+        plate: scaled(INSET, INSET, plate_w, DEEP, num, den),
+        radius: px(ROUND, num, den),
+        first: begin,
+        buttons: List[Box](),
+        icons: List[Box](),
+        dots: List[Box](),
+    }
+    let left = INSET + (plate_w - (shown * pitch - GAP)) / 2
+    for i in 0..shown {
+        let x = left + i * pitch
+        (mut out.buttons).push(scaled(x - GAP / 2, INSET, pitch, DEEP, num, den))
+        (mut out.icons).push(scaled(x, INSET + 8 + (48 - icon) / 2, icon, icon, num, den))
+        (mut out.dots).push(scaled(x + icon / 2 - DOT / 2, INSET + 60, DOT, DOT, num, den))
+    }
+    out
 }
 
 fn nothing() -> Layout {
@@ -86,22 +160,64 @@ fn nothing() -> Layout {
 /// The item whose button holds this place in the panel, fixed point with eight
 /// bits of fraction, or -1.
 pub fn hit(l: Layout, x_fixed: int, y_fixed: int) -> int {
+    if x_fixed < 0 || y_fixed < 0 then return -1
+    let x = x_fixed / 256
+    let y = y_fixed / 256
+    for i in 0..l.buttons.len {
+        let r = copy l.buttons[i]
+        if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height then return l.first + i
+    }
     -1
 }
 
 /// A press on one item and the release on the same item is a click; a release
 /// anywhere else is none. `pressed` is what `hit` said then.
 pub fn click(items: List[Item], pressed: int, released: int) -> Click {
-    Click { start: "", raise: 0 as u64 }
+    if pressed != released || pressed < 0 || pressed >= items.len {
+        return Click { start: "", raise: 0 as u64 }
+    }
+    let item = copy items[pressed]
+    if item.window == 0 as u64 then return Click { start: item.unit, raise: 0 as u64 }
+    Click { start: "", raise: item.window }
 }
 
 /// The pointer is now over this item, or -1. The rest begins anew only when it
 /// is another one.
 pub fn hover(before: Hover, item: int, now: int) -> Hover {
-    Hover { item: -1, since: 0 }
+    if item < 0 then return Hover { item: -1, since: 0 }
+    if item == before.item then return copy before
+    Hover { item: item, since: now }
 }
 
 /// When the name of the item under the pointer is due, or -1 for none.
 pub fn name_due(h: Hover) -> int {
-    -1
+    if h.item < 0 then return -1
+    h.since + NAME_AFTER
+}
+
+fn px(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
+
+fn scaled(x: int, y: int, w: int, h: int, num: int, den: int) -> Box {
+    Box { x: px(x, num, den), y: px(y, num, den), width: px(w, num, den), height: px(h, num, den) }
+}
+
+// The window of this unit that was used last, or 0.
+fn used_last(windows: List[Window], unit: str) -> u64 {
+    for w in windows {
+        if w.unit == unit then return w.id
+    }
+    0 as u64
+}
+
+fn holds(items: List[Item], unit: str) -> bool {
+    for i in items {
+        if i.unit == unit then return true
+    }
+    false
+}
+
+// What a unit is called where nobody offers it: its name without the ending.
+fn named(unit: str) -> str {
+    if unit.ends_with(".service") then return unit[0..unit.len - 8]
+    unit
 }
