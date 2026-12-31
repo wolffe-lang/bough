@@ -1,0 +1,70 @@
+use bough
+use pigment
+use wolf_mark
+
+fn test_the_button_stands_in_the_bar_at_its_right_end() {
+    let a = wolf_mark.place(1024, 32, 1, 1)
+    assert(a.x == 988 && a.y == 4 && a.width == 28 && a.height == 24)
+    let b = wolf_mark.place(2560, 48, 3, 2)
+    assert(b.width == 42 && b.x + b.width == 2548)
+    assert(b.y > 0 && b.y + b.height < 48)
+}
+
+fn test_what_stands_before_it_ends_before_it() {
+    let a = wolf_mark.place(1024, 32, 1, 1)
+    assert(wolf_mark.before(1024, a) <= a.x)
+    assert(wolf_mark.before(1024, a) >= a.x - 8)
+}
+
+fn test_a_bar_without_room_has_no_button_and_keeps_its_width() {
+    for a in [
+        wolf_mark.place(120, 32, 1, 1),
+        wolf_mark.place(1024, 16, 1, 1),
+        wolf_mark.place(1024, 32, 1, 0),
+    ] {
+        assert(a.width == 0)
+        assert(wolf_mark.before(120, a) == 120)
+        assert(!wolf_mark.hit(a, 0, 0))
+    }
+}
+
+fn test_the_button_ends_at_its_box() {
+    let a = wolf_mark.place(1024, 32, 1, 1)
+    assert(wolf_mark.hit(a, 988 * 256, 4 * 256))
+    assert(wolf_mark.hit(a, 1016 * 256 - 1, 28 * 256 - 1))
+    assert(!wolf_mark.hit(a, 988 * 256 - 1, 10 * 256))
+    assert(!wolf_mark.hit(a, 1016 * 256, 10 * 256))
+    assert(!wolf_mark.hit(a, 1000 * 256, 28 * 256))
+    assert(!wolf_mark.hit(a, -1, -1))
+}
+
+// The moon and the wolf are inked, the sky between them is not, and nothing
+// is drawn outside the button. The picture is small: the checked machine of
+// wolf 0.2.48 cannot follow a block of more than 64 KiB.
+fn test_the_mark_is_drawn_inside_its_button() {
+    let a = bough.Box { x: 5, y: 12, width: 110, height: 96 }
+    var image = pigment.bitmap(120, 120, pigment.BGRX) else {
+        assert(false)
+        return
+    }
+    wolf_mark.draw(mut image, a, pigment.rgb(255, 255, 255))
+    let side = 88
+    let left = a.x + (a.width - side) / 2
+    let top = a.y + (a.height - side) / 2
+    let white: int = 0xffffffff
+    let black: int = 0xff000000
+    assert(pigment.pixel(image, left + 168 * side / 512, top + 148 * side / 512) == white)
+    assert(pigment.pixel(image, left + 370 * side / 512, top + 300 * side / 512) == white)
+    assert(pigment.pixel(image, left + 300 * side / 512, top + 450 * side / 512) == white)
+    assert(pigment.pixel(image, left + 268 * side / 512, top + 100 * side / 512) == black)
+    assert(pigment.pixel(image, left + 200 * side / 512, top + 330 * side / 512) == black)
+    var outside = 0
+    for y in 0..120 {
+        for x in 0..120 {
+            let inside = x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height
+            if !inside && pigment.pixel(image, x, y) != black { outside += 1 }
+        }
+    }
+    assert(outside == 0)
+    pigment.end_bitmap(take image)
+}
