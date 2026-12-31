@@ -75,6 +75,15 @@ def run(server, canopy, manager, probe, work):
     (apps / 'hollow.aurora-app').write_text('aurora-app 1\nunit = hollow\nname = Hollow\n', encoding='ascii')
     wrapper = work / 'manager'
     executable(wrapper, manager, '--catalogue', apps, '--programs', programs)
+    # A button pressed before the manager has connected is refused, as it should
+    # be. The bar is started only once the manager says it is ready, so that the
+    # scenario's `wait panels 1` covers both.
+    output = work / 'output'
+    shell = work / 'shell'
+    shell.write_text('#!/bin/sh\n'
+                     f'until grep -qs "horizon-manager: ready" {shlex.quote(str(output))}; do sleep 0.05; done\n'
+                     'exec ' + shlex.join([str(canopy), '--catalogue', str(apps)]) + '\n')
+    shell.chmod(0o700)
     executable(programs / 'hollow', probe, 'app', state, 'decline')
     pictures = {name: work / name for name in ('baseline', 'refused', 'stayed')}
     scenario = work / 'scenario'
@@ -82,10 +91,12 @@ def run(server, canopy, manager, probe, work):
     env = {'HOME': str(home), 'SHELL': '/bin/sh', 'LC_ALL': 'C', 'PATH': '/usr/bin:/bin', 'CANOPY_CLOCK': 'off',
            'CANOPY_FIRST_LIGHT_TRACE': str(work / 'trace')}
     command = [str(server), '--screen', '1024x769', '--scenario', str(scenario), '--manager', str(wrapper),
-               '--shell', f'{canopy} --catalogue {apps}', str(work / 'display')]
-    got = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                         text=True, timeout=150)
-    said = got.stdout + got.stderr
+               '--shell', str(shell), str(work / 'display')]
+    # One file for both streams: the shell's wrapper reads it while the server runs.
+    with output.open('w') as log:
+        got = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                             stderr=subprocess.STDOUT, timeout=150)
+    said = output.read_text(errors='replace')
     # What the bar saw and what the program printed, for a failure.
     for extra in (work / 'trace', home / '.local/state/aurora/programs/hollow.log'):
         if extra.exists():
