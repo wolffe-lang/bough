@@ -392,11 +392,22 @@ pub struct Step {
 
 /// A key pressed while `item` of `count` has the keyboard's focus, or -1.
 pub fn key(item: int, symbol: int, count: int) -> Step {
-    Step { item: -1, chosen: -1 }
+    if count < 1 || symbol == ESCAPE then return Step { item: -1, chosen: -1 }
+    if symbol == RIGHT || symbol == TAB {
+        return Step { item: if item < 0 || item >= count - 1 then 0 else item + 1, chosen: -1 }
+    }
+    if symbol == LEFT {
+        return Step { item: if item <= 0 || item >= count then count - 1 else item - 1, chosen: -1 }
+    }
+    let chooses = (symbol == RETURN || symbol == KEYPAD_RETURN) && item >= 0 && item < count
+    Step { item: item, chosen: if chooses then item else -1 }
 }
 
 /// The item whose name is shown: the one with the keyboard's focus `keyed`,
 /// or else the one the pointer has rested on, or -1.
 pub fn shown_name(h: Hover, keyed: int, now: int) -> int {
-    -1
+    if keyed >= 0 then return keyed
+    let due = name_due(h)
+    if due < 0 || now < due then return -1
+    h.item
 }
