@@ -1,7 +1,29 @@
 //! What About says, from the text of /etc/pax-release.
 
+use std.time
+
 /// Where PAX says what it was made of.
 pub const RELEASE: str = "/etc/pax-release"
 
-/// The lines to show.
-pub fn lines(release: str) -> List[str] { List[str]() }
+// So much of a commit's name is enough to find it.
+const SHORT: int = 8
+
+// The second word of the row with this name, or "".
+fn row(release: str, name: str) -> str {
+    for line in release.lines() {
+        let words = line.split(" ")
+        if words.len > 1 && words[0] == name then return copy words[1]
+    }
+    ""
+}
+
+/// The lines to show. What the text does not say is left out.
+pub fn lines(release: str) -> List[str] {
+    let kernel = row(release, "kernel")
+    if kernel == "" then return ["This system does not say its version."]
+    var all = ["PAX, kernel {if kernel.len > SHORT then kernel[0..SHORT] else kernel}"]
+    let epoch = row(release, "source-date-epoch").to_int() else -1
+    // Ten letters are the day.
+    if epoch >= 0 { (mut all).push("Made {time.to_iso8601(epoch * 1000)[0..10]}") }
+    all
+}

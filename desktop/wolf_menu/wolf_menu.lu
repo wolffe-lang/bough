@@ -18,6 +18,23 @@ pub const LEAVE: int = 3
 /// How many items there are.
 pub const COUNT: int = 2
 
+const RETURN: int = 1114112 + 40
+
+const ESCAPE: int = 1114112 + 41
+
+const DOWN: int = 1114112 + 81
+
+const UP: int = 1114112 + 82
+
+const KEYPAD_RETURN: int = 1114112 + 88
+
+// In points: the menu's width, the room round its items, and an item.
+const WIDE: int = 184
+
+const PAD: int = 6
+
+const HIGH: int = 26
+
 /// The menu: the item that is marked, or -1.
 pub struct Menu {
     pub marked: int,
@@ -27,30 +44,65 @@ pub struct Menu {
 /// Opened by the pointer: nothing is marked.
 pub fn new() -> Menu { Menu { marked: -1, revision: 0 } }
 
+fn px(n: int, num: int, den: int) -> int { (n * num + den / 2) / den }
+
 /// What stands on an item.
-pub fn label(at: int) -> str { "" }
+pub fn label(at: int) -> str { if at == 0 then "About Aurora" else "End Session..." }
 
 /// Its size.
 pub fn size(num: int, den: int) -> bough.Box {
-    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+    bough.Box {
+        x: 0,
+        y: 0,
+        width: px(WIDE, num, den),
+        height: 2 * px(PAD, num, den) + COUNT * px(HIGH, num, den),
+    }
 }
 
 /// The box of an item in it.
 pub fn item(num: int, den: int, at: int) -> bough.Box {
-    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+    let pad = px(PAD, num, den)
+    let high = px(HIGH, num, den)
+    bough.Box { x: pad, y: pad + at * high, width: px(WIDE, num, den) - 2 * pad, height: high }
 }
 
 /// The item at a pixel of the menu, or -1.
-pub fn hit(num: int, den: int, x: int, y: int) -> int { -1 }
+pub fn hit(num: int, den: int, x: int, y: int) -> int {
+    for at in 0..COUNT {
+        let r = item(num, den, at)
+        if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height then return at
+    }
+    -1
+}
 
 /// The pointer is over this item now, or over none.
-pub fn over(mut m: Menu, at: int) { m.marked = -1 }
+pub fn over(mut m: Menu, at: int) {
+    if m.marked == at then return
+    m.marked = at
+    m.revision += 1
+}
 
 /// The button was let go there. Outside of all items it does nothing.
-pub fn release(m: Menu, at: int) -> int { NONE }
+pub fn release(m: Menu, at: int) -> int {
+    if at < 0 || at >= COUNT then return NONE
+    if at == 0 then ABOUT else END
+}
 
 /// A key.
 pub fn key(mut m: Menu, symbol: int, press: int) -> int {
-    m.marked = -1
-    NONE
+    if press == 0 then return NONE
+    if symbol == DOWN {
+        over(mut m, (m.marked + 1) % COUNT)
+        return NONE
+    }
+    if symbol == UP {
+        over(mut m, if m.marked <= 0 then COUNT - 1 else m.marked - 1)
+        return NONE
+    }
+    // A key that is held chooses nothing.
+    if press != 1 {
+        return NONE
+    }
+    if symbol == ESCAPE then return LEAVE
+    if symbol == RETURN || symbol == KEYPAD_RETURN then release(m, m.marked) else NONE
 }
