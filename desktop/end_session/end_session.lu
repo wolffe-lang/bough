@@ -1,23 +1,60 @@
 //! What the keyboard does to End Session: the menu, the question, and the
-//! wait for programs.
+//! wait for programs. The safe answer is in focus whenever a sheet opens or
+//! its subject changes, and only a fresh press of Return answers.
+
+use far
 
 /// No sheet is up.
 pub const CLOSED: int = 0
+
 /// The menu with its one item.
 pub const MENU: int = 1
+
 /// Cancel or End Session.
 pub const CONFIRM: int = 2
+
 /// Cancel or End now, while programs are asked.
 pub const ASKING: int = 3
 
 /// Nothing to send.
 pub const NONE: int = 0
+
 /// Ask for the session to end.
 pub const SUBMIT: int = 1
+
 /// Take the end back.
 pub const CANCEL_END: int = 2
+
 /// End without waiting for more answers.
 pub const END_NOW: int = 3
+
+const RETURN: int = 1114112 + 40
+
+const ESCAPE: int = 1114112 + 41
+
+const TAB: int = 1114112 + 43
+
+const RIGHT: int = 1114112 + 79
+
+const LEFT: int = 1114112 + 80
+
+const DOWN: int = 1114112 + 81
+
+const UP: int = 1114112 + 82
+
+const KEYPAD_RETURN: int = 1114112 + 88
+
+// The protocol's `press` for a key that just went down.
+const PRESSED: int = 1
+
+const SHOW_FOR_MS: int = 4000
+
+// Where an attempt is.
+const IDLE: int = 0
+
+const SENT: int = 1
+
+const ENDING: int = 2
 
 /// What a sheet and the bar have to show.
 pub struct View {
@@ -32,63 +69,198 @@ pub struct View {
 /// One attempt and the sheet in front of it.
 pub struct State {
     open: int,
+    focus: int,
+    phase: int,
+    tag: int,
+    turn: u64,
+    program: List[byte],
+    note: List[byte],
+    expires: int,
+    revision: int,
 }
 
 /// At rest, with no timer.
-pub fn new() -> State { State { open: CLOSED } }
+pub fn new() -> State {
+    State {
+        open: CLOSED,
+        focus: 0,
+        phase: IDLE,
+        tag: 0,
+        turn: 0,
+        program: List[byte](),
+        note: List[byte](),
+        expires: -1,
+        revision: 0,
+    }
+}
 
-/// The menu key: whether a sheet is up after it.
+// These byte lists belong to the session and are reused across allocating turns.
+fn remember(mut bytes: List[byte], text: str) {
+    (mut bytes).reset()
+    for b in text.bytes() { (mut bytes).push(b) }
+}
+
+fn load(bytes: List[byte]) -> str { str_from_utf8(copy bytes) else "" }
+
+fn show(mut s: State, open: int) {
+    s.open = open
+    s.focus = 0
+    s.revision += 1
+}
+
+fn say(mut s: State, text: str, now: int) {
+    remember(mut s.note, text)
+    s.expires = now + SHOW_FOR_MS
+    s.revision += 1
+}
+
+fn rest(mut s: State) {
+    s.phase = IDLE
+    s.tag = 0
+    s.turn = 0
+    (mut s.program).reset()
+}
+
+/// The menu key: whether a sheet is up after it. A second press closes it.
 pub fn summon(mut s: State) -> bool {
-    s.open = CLOSED
+    if s.open != CLOSED {
+        show(mut s, CLOSED)
+        return false
+    }
+    if s.phase == IDLE {
+        show(mut s, MENU)
+        return true
+    }
+    if s.phase == ENDING && s.turn != 0 {
+        show(mut s, ASKING)
+        return true
+    }
     false
 }
 
-/// The keyboard went elsewhere.
+/// The keyboard went elsewhere. Nothing is answered.
 pub fn dismiss(mut s: State) {
-    s.open = CLOSED
+    if s.open != CLOSED { show(mut s, CLOSED) }
 }
 
 /// One key of the sheet; what to send.
 pub fn key(mut s: State, symbol: int, press: int) -> int {
-    s.open = CLOSED
-    NONE
+    if press != PRESSED || s.open == CLOSED || s.phase == SENT then return NONE
+    if symbol == ESCAPE {
+        show(mut s, CLOSED)
+        return NONE
+    }
+    if symbol == TAB || symbol == LEFT || symbol == RIGHT || symbol == UP || symbol == DOWN {
+        if s.open != MENU {
+            s.focus = 1 - s.focus
+            s.revision += 1
+        }
+        return NONE
+    }
+    if symbol != RETURN && symbol != KEYPAD_RETURN then return NONE
+    if s.open == MENU {
+        show(mut s, CONFIRM)
+        return NONE
+    }
+    if s.open == CONFIRM {
+        if s.focus == 0 {
+            show(mut s, CLOSED)
+            return NONE
+        }
+        // The sheet stays until the server answers.
+        s.phase = SENT
+        s.revision += 1
+        return SUBMIT
+    }
+    let action = if s.focus == 0 then CANCEL_END else END_NOW
+    show(mut s, CLOSED)
+    action
 }
 
 /// The request went out with this tag.
-pub fn sent(mut s: State, tag: int) {
-    s.open = CLOSED
-}
+pub fn sent(mut s: State, tag: int) { s.tag = tag }
 
 /// The server accepted or refused the request.
 pub fn ran(mut s: State, tag: int, outcome: int, step: int, now: int) {
-    s.open = CLOSED
+    if s.phase != SENT || s.tag != tag then return
+    s.tag = 0
+    show(mut s, CLOSED)
+    if outcome == far.OUTCOME_DONE && step == 0 {
+        s.phase = ENDING
+        return
+    }
+    rest(mut s)
+    say(mut s, "End Session is not available", now)
 }
 
-/// The server is asking this program.
+/// The server is asking this program. A new one takes the focus back.
 pub fn waiting(mut s: State, turn: u64, program: str, remaining: int) {
-    s.open = CLOSED
+    if s.phase == IDLE then return
+    s.phase = ENDING
+    s.turn = turn
+    remember(mut s.program, program)
+    s.focus = 0
+    s.revision += 1
 }
 
-/// The end was called off.
+/// The end was called off: by a program, or with no name from the sheet.
 pub fn cancelled(mut s: State, turn: u64, program: str, now: int) {
-    s.open = CLOSED
+    if s.phase == IDLE then return
+    rest(mut s)
+    show(mut s, CLOSED)
+    say(
+        mut s,
+        if program == "" then "The session stays open" else "{program} kept the session open",
+        now,
+    )
 }
 
 /// What to show.
 pub fn view(s: State) -> View {
-    View { open: s.open, title: "", first: "", second: "", focus: 0, message: "" }
+    var title = ""
+    var first = ""
+    var second = ""
+    let program = load(s.program)
+    if s.open == MENU {
+        title = "Bough"
+        first = "End Session"
+    } else if s.open == CONFIRM {
+        title = "End this session?"
+        first = "Cancel"
+        second = "End Session"
+    } else if s.open == ASKING {
+        title = "Waiting for {program}"
+        first = "Cancel"
+        second = "End now"
+    }
+    var message = if s.expires >= 0 then load(s.note) else ""
+    if s.phase == ENDING {
+        message = if s.turn == 0 then "Ending the session..." else "Waiting for {program}. Super+M"
+    }
+    View {
+        open: s.open,
+        title: title,
+        first: first,
+        second: second,
+        focus: s.focus,
+        message: message,
+    }
 }
 
-/// The attempt that an answer belongs to.
-pub fn turn(s: State) -> u64 { 0 }
+/// The attempt that an answer belongs to. It outlives a CANCEL_END or
+/// END_NOW until the server says what became of it.
+pub fn turn(s: State) -> u64 { s.turn }
 
 /// A scalar identity for the last change of what is shown.
-pub fn revision(s: State) -> int { 0 }
+pub fn revision(s: State) -> int { s.revision }
 
 /// When the line in the bar goes, or -1.
-pub fn deadline(s: State) -> int { -1 }
+pub fn deadline(s: State) -> int { s.expires }
 
 /// Take the line away once its time has passed.
 pub fn expire(mut s: State, now: int) {
-    s.open = CLOSED
+    if s.expires >= 0 && now >= s.expires {
+        s.expires = -1
+        s.revision += 1
+    }
 }

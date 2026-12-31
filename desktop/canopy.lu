@@ -7,6 +7,8 @@ use bough_panel
 use bough_paint
 use bough_trace
 use clock
+use end_panel
+use end_session
 use far
 use launch_action
 use launch_bar
@@ -81,6 +83,8 @@ struct Bar {
     tag: int,
     pins: List[launch_bar.Pin],
     launch: launch_action.State,
+    ending: end_session.State,
+    sheet: end_panel.Sheet,
     next: Picture,
     buffers: Buffers,
 }
@@ -126,6 +130,8 @@ fn blank(pins: List[launch_bar.Pin]) -> Bar {
         tag: 0,
         pins: copy pins,
         launch: launch_action.new(),
+        ending: end_session.new(),
+        sheet: end_panel.none(),
         next: no_picture(),
         buffers: Buffers {
             picture: no_picture(),
@@ -221,6 +227,8 @@ fn stop_clock(mut c: far.Connection, mut bar: Bar) -> bool {
 
 fn retire(mut c: far.Connection, mut bar: Bar) -> bool {
     if !discard_pool(mut c, mut bar) || !stop_clock(mut c, mut bar) then return false
+    end_session.dismiss(mut bar.ending)
+    if !end_panel.close(mut c, mut bar.sheet) then return false
     if bar.panel != 0 && !far.panel_end(mut c.client, far.PanelId { id: bar.panel }) then return false
     if bar.surface != 0 && !far.surface_end(mut c.client, far.SurfaceId { id: bar.surface }) then return false
     bar.on = 0
@@ -298,11 +306,23 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
         bar.has_windows && two,
     )
     let pins = if two {
-        launch_bar.layout(got.width, got.height, got.scale_num, got.scale_den, box.x, bar.pins, false).tiles.len
-    } else { 0 }
+        launch_bar.layout(
+            got.width,
+            got.height,
+            got.scale_num,
+            got.scale_den,
+            box.x,
+            bar.pins,
+            false,
+        ).tiles.len
+    } else {
+        0
+    }
     let lane = if pins > 0 {
         launch_bar.lane(got.width, got.height, got.scale_num, got.scale_den, box.x)
-    } else { copy list_layout.box }
+    } else {
+        copy list_layout.box
+    }
     let second = if box.width > 0 || lane.width > 0 then offset else 0
     let size = if second + frame > base then second + frame else base
     let p = far.desk_make_pool(mut c.client, far.root_desk(c.client), size)
@@ -323,6 +343,19 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
     true
 }
 
+// The bar's one line: what ending has to say comes before a program's start.
+fn feedback_of(bar: Bar) -> launch_action.View {
+    var out = launch_action.view(bar.launch)
+    let message = end_session.view(bar.ending).message
+    if message != "" { out.message = message }
+    out
+}
+
+// Both only count up, so their sum changes whenever either does.
+fn feedback_revision(bar: Bar) -> int {
+    launch_action.revision(bar.launch) + end_session.revision(bar.ending)
+}
+
 fn refresh_clock(mut c: clock.Clock) {
     let wall = time.unix_ms()
     let mono = time.monotonic_ns() / 1000000
@@ -336,10 +369,22 @@ fn pin_layout(p: Picture, pins: List[launch_bar.Pin], message: bool) -> launch_b
 
 fn title_layout(p: Picture, pins: launch_bar.Layout) -> window_bar.Layout {
     if pins.tiles.len == 0 then return copy p.strip
-    window_bar.layout_from(p.width, p.height, p.num, p.den, p.clock_box.x, pins.strip_x, p.strip.box.width > 0)
+    window_bar.layout_from(
+        p.width,
+        p.height,
+        p.num,
+        p.den,
+        p.clock_box.x,
+        pins.strip_x,
+        p.strip.box.width > 0,
+    )
 }
 
-fn input_rects(pins: launch_bar.Layout, strip: window_bar.Layout, windows: window_strip.Plan) -> List[far.Rect] {
+fn input_rects(
+    pins: launch_bar.Layout,
+    strip: window_bar.Layout,
+    windows: window_strip.Plan,
+) -> List[far.Rect] {
     var rects = launch_bar.input_rects(pins)
     for rect in window_bar.input_rects(strip, windows) { (mut rects).push(copy rect) }
     rects
@@ -360,7 +405,16 @@ fn paint(
         return no_memory
     }
     bough_paint.base(mut image, mut face, p.width, p.height, p.num, p.den, p.clock_box, dark, label)
-    launch_bar.draw(mut image, mut face, pins, p.num, p.den, dark, feedback.waiting, feedback.message)
+    launch_bar.draw(
+        mut image,
+        mut face,
+        pins,
+        p.num,
+        p.den,
+        dark,
+        feedback.waiting,
+        feedback.message,
+    )
     if strip.box.width > 0 {
         window_bar.draw(mut image, mut face, strip, windows, dark, strip.box.x)
     }
@@ -435,7 +489,7 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     let p = copy bar.next
     if p.clock_box.width > 0 { refresh_clock(mut bar.watch) }
     let label = clock.label(bar.watch)
-    let feedback = launch_action.view(bar.launch)
+    let feedback = feedback_of(bar)
     let pins = pin_layout(p, bar.pins, feedback.message != "")
     let strip = title_layout(p, pins)
     let windows = window_bar.fit(strip, p.num, p.den, bar.windows) else |_| return false
@@ -494,7 +548,7 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     bar.next.pool = 0
     keep_picture(mut bar.buffers, take file, p, buf.id, back.id, clock.label_key(bar.watch))
     window_bar.remember(mut bar.buffers.list, windows)
-    bar.buffers.feedback_key = launch_action.revision(bar.launch)
+    bar.buffers.feedback_key = feedback_revision(bar)
     bar.buffers.feedback_message = feedback.message != ""
     bar.windows_dirty = false
     true
@@ -515,7 +569,17 @@ fn strip_pixels(
         return no_memory
     }
     bough_paint.clear_band(mut image, area.width, area.height, dark)
-    launch_bar.draw_at(mut image, mut face, pins, p.num, p.den, dark, feedback.waiting, feedback.message, area.x)
+    launch_bar.draw_at(
+        mut image,
+        mut face,
+        pins,
+        p.num,
+        p.den,
+        dark,
+        feedback.waiting,
+        feedback.message,
+        area.x,
+    )
     if strip.box.width > 0 {
         window_bar.draw(mut image, mut face, strip, windows, dark, strip.box.x - area.x)
     }
@@ -552,16 +616,17 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     let use_first = bar.buffers.first_free
     if !use_first && !bar.buffers.second_free then return 0
     let p = copy bar.buffers.picture
-    let feedback = launch_action.view(bar.launch)
+    let feedback = feedback_of(bar)
     let pins = pin_layout(p, bar.pins, feedback.message != "")
     let strip = title_layout(p, pins)
-    let feedback_changed = bar.buffers.feedback_key != launch_action.revision(bar.launch)
+    let feedback_changed = bar.buffers.feedback_key != feedback_revision(bar)
     let windows = if bar.windows_dirty {
         window_bar.fit(strip, p.num, p.den, bar.windows) else |_| return -1
     } else {
         copy bar.buffers.list
     }
-    let list_changed = p.lane.width > 0 && (feedback_changed || !window_strip.same_picture(bar.buffers.list, windows))
+    let list_changed = p.lane.width > 0 &&
+        (feedback_changed || !window_strip.same_picture(bar.buffers.list, windows))
     if !clock_changed && !list_changed {
         // The title and focus mark can be identical when only an ID changes.
         window_bar.remember(mut bar.buffers.list, windows)
@@ -606,7 +671,7 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     }
     bar.buffers.shown = key
     bar.buffers.list_sequence = sequence
-    bar.buffers.feedback_key = launch_action.revision(bar.launch)
+    bar.buffers.feedback_key = feedback_revision(bar)
     bar.buffers.feedback_message = feedback.message != ""
     window_bar.remember(mut bar.buffers.list, windows)
     bar.windows_dirty = false
@@ -707,7 +772,9 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
 fn window_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     if e.kind == far.CONTROL_RAN || e.kind == far.CONTROL_STARTED {
         // Window focus comes from the watcher, not a command receipt.
-        if bar.pins.len == 0 then return true
+        if bar.pins.len == 0 {
+            return true
+        }
         let before = launch_action.revision(bar.launch)
         if !launch_wire.reply(mut bar.launch, e, time.monotonic_ns() / 1000000) then return false
         if before != launch_action.revision(bar.launch) { bar.windows_dirty = true }
@@ -765,13 +832,96 @@ fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         return show_picture(mut c, mut bar, got)
     } else if e.kind == far.POOL_REFUSED && e.object == bar.next.pool {
         return false
-    } else if e.kind == far.SHELL_SHOW_WANTED {
-        // No transient has been wired yet. Do not keep the compositor waiting for an answer.
-        let got = far.as_shell_show_wanted(e) else |_| return false
-        return far.shell_shown(mut c.
-            client, far.root_shell(c.client), got.serial, far.PanelId { id: 0 })
     }
     window_event(mut c, mut bar, e)
+}
+
+// The menu key opens or closes the sheet. Every other part is declined, so
+// that the server does not wait with the keys.
+fn wanted(mut c: far.Connection, mut bar: Bar, got: far.ShellShowWanted) -> bool {
+    let offered = got.name == "menus" && bar.on != 0 && far.root_closing(c.client).id != 0
+    if !offered || !end_session.summon(mut bar.ending) then return end_panel.decline(mut c, got.serial)
+    for i in 0..bar.outputs.len {
+        let out = copy bar.outputs[i]
+        if out.id == bar.on {
+            return end_panel.open(mut c, mut bar.sheet, out.id, out.num, out.den, got.serial)
+        }
+    }
+    end_session.dismiss(mut bar.ending)
+    end_panel.decline(mut c, got.serial)
+}
+
+fn pressed(mut c: far.Connection, mut bar: Bar, got: far.KeyboardKey) -> bool {
+    let action = end_session.key(mut bar.ending, got.symbol, got.press)
+    let root = far.root_closing(c.client)
+    if action == end_session.SUBMIT {
+        bar.tag = next_tag(bar)
+        end_session.sent(mut bar.ending, bar.tag)
+        return end_panel.submit(mut c, bar.tag)
+    }
+    if action == end_session.CANCEL_END {
+        return far.closing_cancel_end(mut c.client, root, end_session.turn(bar.ending))
+    }
+    if action == end_session.END_NOW {
+        return far.closing_end_now(mut c.client, root, end_session.turn(bar.ending))
+    }
+    true
+}
+
+// Whatever concerns the end of the session, then the sheet is brought up to
+// what there is to show. Everything else goes on to the bar.
+fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
+    let before = end_session.revision(bar.ending)
+    let now = time.monotonic_ns() / 1000000
+    var mine = true
+    var okay = true
+    if e.kind == far.SHELL_SHOW_WANTED {
+        let got = far.as_shell_show_wanted(e) else |_| return false
+        okay = wanted(mut c, mut bar, got)
+    } else if e.kind == far.SURFACE_CONFIGURE && bar.sheet.surface != 0 {
+        let got = far.as_surface_configure(e) else |_| return false
+        mine = got.object == bar.sheet.surface
+        if mine { okay = end_panel.configure(mut c, mut bar.sheet, got) }
+    } else if e.kind == far.POOL_READY && bar.sheet.pool != 0 {
+        let got = far.as_pool_ready(e) else |_| return false
+        mine = got.object == bar.sheet.pool
+        if mine {
+            okay = end_panel.ready(
+                mut c,
+                mut bar.sheet,
+                got,
+                end_session.view(bar.ending),
+                end_session.revision(bar.ending),
+                bar.dark,
+            )
+        }
+    } else if e.kind == far.PANEL_CLOSED && bar.sheet.panel != 0 && e.object == bar.sheet.panel {
+        end_session.dismiss(mut bar.ending)
+    } else if e.kind == far.KEYBOARD_KEY {
+        let got = far.as_keyboard_key(e) else |_| return false
+        okay = pressed(mut c, mut bar, got)
+    } else if e.kind == far.KEYBOARD_LEAVE && bar.sheet.surface != 0 {
+        let got = far.as_keyboard_leave(e) else |_| return false
+        if got.surface.id == bar.sheet.surface { end_session.dismiss(mut bar.ending) }
+    } else if e.kind == far.CLOSING_WAITING {
+        let got = far.as_closing_waiting(e) else |_| return false
+        end_session.waiting(mut bar.ending, got.turn, got.program, got.remaining)
+    } else if e.kind == far.CLOSING_CANCELLED {
+        let got = far.as_closing_cancelled(e) else |_| return false
+        end_session.cancelled(mut bar.ending, got.turn, got.program, now)
+    } else {
+        // A receipt may be for the end's own tag; the launcher looks at it too.
+        if e.kind == far.CONTROL_RAN {
+            let got = far.as_control_ran(e) else |_| return false
+            end_session.ran(mut bar.ending, got.tag, got.outcome, got.step, now)
+        }
+        mine = false
+    }
+    if !mine { okay = update(mut c, mut bar, e) }
+    if !okay then return false
+    if before != end_session.revision(bar.ending) { bar.windows_dirty = true }
+    if end_session.view(bar.ending).open == end_session.CLOSED then return end_panel.close(mut c, mut bar.sheet)
+    end_panel.redraw(mut c, mut bar.sheet, end_session.revision(bar.ending))
 }
 
 fn commit_updates(mut c: far.Connection, mut bar: Bar, mut r: bough_trace.Recorder) -> int {
@@ -788,13 +938,21 @@ fn commit_updates(mut c: far.Connection, mut bar: Bar, mut r: bough_trace.Record
     0
 }
 
+fn earlier(a: int, b: int) -> int { if b >= 0 && (a < 0 || b < a) then b else a }
+
 fn next_deadline(bar: Bar) -> int {
-    let tick = clock.deadline(bar.watch)
-    let done = launch_action.deadline(bar.launch)
-    if done >= 0 && (tick < 0 || done < tick) then done else tick
+    earlier(
+        earlier(clock.deadline(bar.watch), launch_action.deadline(bar.launch)),
+        end_session.deadline(bar.ending),
+    )
 }
 
 fn expire_feedback(mut bar: Bar) {
+    let line = end_session.deadline(bar.ending)
+    if line >= 0 && time.monotonic_ns() / 1000000 >= line {
+        end_session.expire(mut bar.ending, time.monotonic_ns() / 1000000)
+        bar.windows_dirty = true
+    }
     let due = launch_action.deadline(bar.launch)
     if due < 0 then return
     let now = time.monotonic_ns() / 1000000
@@ -815,7 +973,9 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
         return 4
     }
     let control = far.root_control(c.client)
-    let pins = if control.id == 0 { List[launch_bar.Pin]() } else {
+    let pins = if control.id == 0 {
+        List[launch_bar.Pin]()
+    } else {
         launch_catalogue.offered(launch_catalogue.load(directory), true)
     }
     var bar = blank(pins)
@@ -825,18 +985,16 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
     }
     loop {
         region turn {
-            let e = bough_trace.next_before(
-                mut c,
-                mut r,
-                next_deadline(bar),
-            ) else |e| match e {
+            let e = bough_trace.next_before(mut c, mut r, next_deadline(bar)) else |e| match e {
                 trace_failed => { return 6 },
                 closed => { return 0 },
             }
             expire_feedback(mut bar)
             if e.kind == far.NOTHING {
                 let clock_due = clock.deadline(bar.watch)
-                if clock_due >= 0 && time.monotonic_ns() / 1000000 >= clock_due { refresh_clock(mut bar.watch) }
+                if clock_due >= 0 && time.monotonic_ns() / 1000000 >= clock_due {
+                    refresh_clock(mut bar.watch)
+                }
                 let status = commit_updates(mut c, mut bar, mut r)
                 if status != 0 then return status
                 continue
@@ -863,14 +1021,22 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
             let started = successful_start(bar, e)
             let prior_tag = bar.tag
             let prior_pointer = bar.pointer
-            if e.kind == far.LINK_FAULT || !update(mut c, mut bar, e) {
+            if e.kind == far.LINK_FAULT || !session_event(mut c, mut bar, e) {
                 print("canopy: could not place or draw the bar")
                 return 5
             }
             let traced_pointer = if e.kind == far.POINTER_LEAVE || e.kind == far.POINTER_GONE {
                 prior_pointer
-            } else { bar.pointer }
-            bough_trace.pointer(mut r, e, traced_pointer, bar.pointer_x, bar.pointer_y) else |_| return 6
+            } else {
+                bar.pointer
+            }
+            bough_trace.pointer(
+                mut r,
+                e,
+                traced_pointer,
+                bar.pointer_x,
+                bar.pointer_y,
+            ) else |_| return 6
             if drew { bough_trace.stamp(mut r, "commit", w, h) else |_| return 6 }
             if bar.tag != prior_tag && launch_action.sent(bar.launch, bar.tag) {
                 bough_trace.stamp(mut r, "launch-request", 0, 0) else |_| return 6
@@ -884,7 +1050,9 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
 
 fn main() -> int {
     let args = env.args()
-    let directory = if args.len == 0 { launch_catalogue.INSTALLED } else {
+    let directory = if args.len == 0 {
+        launch_catalogue.INSTALLED
+    } else {
         if args.len != 2 || args[0] != "--catalogue" || !args[1].starts_with("/") {
             print("usage: canopy [--catalogue DIRECTORY]")
             return 2
@@ -895,7 +1063,7 @@ fn main() -> int {
         print("canopy: could not open the first-light trace")
         return 6
     }
-    var c = far.connect("canopy", ["core", "shell", "commands"]) else |e| {
+    var c = far.connect("canopy", ["core", "shell", "commands", "session_close"]) else |e| {
         print("canopy: {e}")
         let _ = bough_trace.close(take trace, false)
         return 3

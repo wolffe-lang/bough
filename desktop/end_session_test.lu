@@ -2,7 +2,9 @@ use end_session
 use far
 
 const RETURN: int = 1114112 + 40
+
 const ESCAPE: int = 1114112 + 41
+
 const TAB: int = 1114112 + 43
 
 const RIGHT: int = 1114112 + 79
