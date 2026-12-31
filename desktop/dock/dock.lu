@@ -1,18 +1,31 @@
 //! The dock's arithmetic: what stands on it, where, and what a click means.
 //! Nothing here draws, talks to the server or reads a clock.
 
+use std.list
+
 // The plate and what stands on it, in points: the panel's size and the place
 // of the plate in it, the gap under the panel, the plate's corners, and each
 // icon with the room between two.
 const WIDE: int = 656
 
-const HIGH: int = 88
+const HIGH: int = 116
+
+// Clear room above the plate, where a name stands.
+const NAMES: int = 36
+
+// A name has this much round it, and its foot is this far over the plate.
+const ROUND_NAME: int = 8
+
+const OVER: int = 4
 
 const INSET: int = 8
 
 const DEEP: int = 72
 
 const UNDER: int = 4
+
+// What no window gets: the gap, the plate and as much over it as under it.
+const KEEP: int = 92
 
 const ROUND: int = 22
 
@@ -129,20 +142,20 @@ pub fn layout(w: int, h: int, num: int, den: int, count: int, first: int, tiled:
             width: wide,
             height: high,
         },
-        plate: scaled(INSET, INSET, plate_w, DEEP, num, den),
+        plate: scaled(INSET, NAMES, plate_w, DEEP, num, den),
         radius: px(ROUND, num, den),
         first: begin,
         buttons: List[Box](),
         icons: List[Box](),
         dots: List[Box](),
-        keep: 0,
+        keep: px(KEEP, num, den),
     }
     let left = INSET + (plate_w - (shown * pitch - GAP)) / 2
     for i in 0..shown {
         let x = left + i * pitch
-        (mut out.buttons).push(scaled(x - GAP / 2, INSET, pitch, DEEP, num, den))
-        (mut out.icons).push(scaled(x, INSET + 8 + (48 - icon) / 2, icon, icon, num, den))
-        (mut out.dots).push(scaled(x + icon / 2 - DOT / 2, INSET + 60, DOT, DOT, num, den))
+        (mut out.buttons).push(scaled(x - GAP / 2, NAMES, pitch, DEEP, num, den))
+        (mut out.icons).push(scaled(x, NAMES + 8 + (48 - icon) / 2, icon, icon, num, den))
+        (mut out.dots).push(scaled(x + icon / 2 - DOT / 2, NAMES + 60, DOT, DOT, num, den))
     }
     out
 }
@@ -226,27 +239,76 @@ fn named(unit: str) -> str {
     unit
 }
 
-/// Where the name of item `item` stands, for text of `across` by `high` pixels.
+/// Where the name of item `item` stands, for text of `across` by `high`
+/// pixels, as `layout` was given them at its scale: over the item, inside the
+/// panel. An item that is not shown has none.
 pub fn name_box(l: Layout, item: int, across: int, high: int) -> Box {
-    Box { x: 0, y: 0, width: 0, height: 0 }
+    let at = item - l.first
+    if at < 0 || at >= l.icons.len then return Box { x: 0, y: 0, width: 0, height: 0 }
+    // The scale, as the plate tells it.
+    let unit = l.radius
+    let pad = (ROUND_NAME * unit + ROUND / 2) / ROUND
+    var wide = across + 2 * pad
+    if wide > l.panel.width { wide = l.panel.width }
+    let tall = high + pad
+    let icon = copy l.icons[at]
+    var x = icon.x + icon.width / 2 - wide / 2
+    if x + wide > l.panel.width { x = l.panel.width - wide }
+    if x < 0 { x = 0 }
+    let foot = l.plate.y - (OVER * unit + ROUND / 2) / ROUND
+    var y = foot - tall
+    if y < 0 { y = 0 }
+    Box { x: x, y: y, width: wide, height: tall }
 }
 
-/// A window is there, with what the server says started it.
+/// A window is there, with what the server says started it: one that is known
+/// keeps its place, and a new one is the one used longest ago.
 pub fn seen(mut all: List[Window], id: u64, unit: str) {
-    (mut all).push(Window { id: id, unit: unit })
+    for i in 0..all.len {
+        if all[i].id == id {
+            let now = Window { id: id, unit: unit }
+            all[i] = copy now
+            return
+        }
+    }
+    // What is kept is copied into the list's own memory: the event that said it
+    // lives for one turn.
+    let new = Window { id: id, unit: unit }
+    (mut all).push(copy new)
 }
 
 /// This window was used now.
 pub fn focused(mut all: List[Window], id: u64) {
-    all = copy all
+    for i in 0..all.len {
+        if all[i].id != id { continue }
+        let now = copy all[i]
+        var j = i
+        while j > 0 {
+            all[j] = copy all[j - 1]
+            j -= 1
+        }
+        all[0] = copy now
+        return
+    }
 }
 
 /// This window is gone.
 pub fn closed(mut all: List[Window], id: u64) {
-    all = copy all
+    var i: int = 0
+    while i < all.len {
+        if all[i].id == id {
+            let _gone = list.remove(mut all, i)
+            return
+        }
+        i += 1
+    }
 }
 
-/// The name of the toolkit's icon for a unit.
+/// The name of the toolkit's icon for a unit: the terminal and the file
+/// manager by what they are, any other by its own name.
 pub fn icon_of(unit: str) -> str {
-    ""
+    let name = named(unit)
+    if name == "hollow" then return "terminal"
+    if name == "glade" then return "files"
+    name
 }
