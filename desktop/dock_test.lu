@@ -19,80 +19,86 @@ fn test_the_offered_programs_come_first_and_then_what_else_runs() {
             window(2, "other.service"),
             window(9, ""),
         ],
+        3 as u64,
     )
     assert(got.len == 3)
     assert(got[0].unit == "hollow.service" && got[0].label == "Hollow" && got[0].window == 3 as u64)
     assert(got[1].unit == "glade.service" && got[1].window == 0 as u64)
     // One button for a program with several windows, the one used last.
     assert(got[2].unit == "other.service" && got[2].window == 7 as u64)
-    assert(got[2].label == "other")
+    assert(got[2].label == "Other")
+    // The program that owns the window with the focus, and no other.
+    assert(got[0].focused && !got[1].focused && !got[2].focused)
     // The icon that the offer names, or else one by what the unit is.
     assert(got[0].icon == "terminal" && got[1].icon == "files" && got[2].icon == "other")
     let named = dock.items(
         [dock.Program { unit: "hollow.service", label: "Hollow", icon: "grove" }],
         [],
+        0 as u64,
     )
-    assert(named[0].icon == "grove")
+    assert(named[0].icon == "grove" && !named[0].focused)
 }
 
-fn test_the_plate_stands_at_the_bottom_in_the_middle() {
+fn test_the_plate_is_as_wide_as_its_icons_need() {
     let l = dock.layout(1280, 720, 1, 1, 10, 0, false)
-    // Above the plate the panel is clear: there the name of an item stands.
-    assert(l.panel.x == 312 && l.panel.y == 600 && l.panel.width == 656 && l.panel.height == 116)
-    assert(l.plate.x == 8 && l.plate.y == 36 && l.plate.width == 640 && l.plate.height == 72)
-    assert(l.keep == 92)
-    assert(l.radius == 22 && l.buttons.len == 10 && l.icons.len == 10 && l.dots.len == 10)
-    // Ten icons of 48 with 12 between them, in the middle of the plate.
+    assert(l.panel.x == 355 && l.panel.y == 612 && l.panel.width == 570 && l.panel.height == 108)
+    assert(l.plate.x == 24 && l.plate.y == 36 && l.plate.width == 522 && l.plate.height == 60)
+    assert(l.keep == 80 && l.radius == 18 && l.buttons.len == 10 && l.icons.len == 10)
+    // An icon is drawn inside its box with 4 round it: 40 points to see, 12
+    // between them, and 7 of plate on each side of the row and above it.
+    assert(l.icons[0].x == 27 && l.icons[0].y == 39 && l.icons[0].width == 48)
+    assert(l.icons[1].x == 79 && l.icons[9].x == 495)
+    assert(l.icons[9].x + 44 + 7 == l.plate.x + l.plate.width)
     assert(
-        l.icons[0].x == 34 &&
-            l.icons[0].y == 44 &&
-            l.icons[0].width == 48 &&
-            l.icons[0].height == 48,
-    )
-    assert(l.icons[1].x == 94 && l.icons[9].x == 574)
-    assert(
-        l.buttons[0].x == 28 &&
-            l.buttons[0].width == 60 &&
+        l.buttons[0].x == 25 &&
+            l.buttons[0].width == 52 &&
             l.buttons[0].y == 36 &&
-            l.buttons[0].height == 72,
+            l.buttons[0].height == 60,
     )
-    assert(l.dots[0].x == 56 && l.dots[0].y == 96 && l.dots[0].width == 4 && l.dots[0].height == 4)
+    // The dot, or the longer bar of the program with the focus, ends 7 above
+    // the plate's foot.
+    assert(l.dots[0].x == 49 && l.dots[0].y == 85 && l.dots[0].width == 4 && l.dots[0].height == 4)
+    assert(l.bars[0].x == 44 && l.bars[0].y == 85 && l.bars[0].width == 14 && l.bars[0].height == 4)
+    assert(l.dots[0].y + l.dots[0].height + 7 == l.plate.y + l.plate.height)
+    // Two icons make a narrow plate. The panel stays wide enough for a name.
     let two = dock.layout(1280, 720, 1, 1, 2, 0, false)
-    assert(two.icons[0].x == 274 && two.icons[1].x == 334)
+    assert(two.plate.width == 106 && two.panel.width == 220 && two.panel.x == 530)
+    assert(two.plate.x == 57 && two.icons[0].x == 60 && two.icons[1].x == 112)
 }
 
 fn test_two_pixels_a_point_and_a_fraction_of_one() {
     let l = dock.layout(2560, 1440, 2, 1, 2, 0, false)
-    assert(l.panel.x == 624 && l.panel.y == 1200 && l.panel.width == 1312 && l.panel.height == 232)
-    assert(l.keep == 184)
-    assert(l.plate.width == 1280 && l.plate.height == 144 && l.radius == 44)
-    assert(l.icons[0].width == 96 && l.icons[0].x == 548 && l.icons[1].x == 668)
+    assert(l.panel.x == 1060 && l.panel.y == 1224 && l.panel.width == 440 && l.panel.height == 216)
+    assert(l.plate.width == 212 && l.plate.height == 120 && l.radius == 36 && l.keep == 160)
+    assert(l.icons[0].width == 96 && l.icons[0].x == 120 && l.icons[1].x == 224)
     let f = dock.layout(1920, 1080, 3, 2, 2, 0, false)
     assert(
-        f.panel.width == 984 &&
-            f.panel.height == 174 &&
-            f.plate.width == 960 &&
+        f.panel.width == 330 &&
+            f.panel.height == 162 &&
+            f.plate.width == 159 &&
             f.icons[0].width == 72,
     )
 }
 
 fn test_a_narrow_output_shrinks_and_then_scrolls_and_never_caps() {
-    let l = dock.layout(400, 700, 1, 1, 6, 0, false)
-    assert(l.panel.width == 400 && l.panel.x == 0 && l.plate.width == 384)
-    assert(l.buttons.len == 6 && l.icons[0].width == 46)
+    let six = dock.layout(400, 700, 1, 1, 6, 0, false)
+    assert(six.panel.width == 362 && six.icons[0].width == 48 && six.buttons.len == 6)
+    let eight = dock.layout(400, 700, 1, 1, 8, 0, false)
+    assert(eight.panel.width == 400 && eight.panel.x == 0 && eight.plate.width == 378)
+    assert(eight.buttons.len == 8 && eight.icons[0].width == 43)
     let many = dock.layout(400, 700, 1, 1, 20, 0, false)
-    assert(many.buttons.len == 8 && many.icons[0].width == 32 && many.first == 0)
+    assert(many.buttons.len == 10 && many.icons[0].width == 32 && many.first == 0)
     let last = dock.layout(400, 700, 1, 1, 20, 19, false)
-    assert(last.first == 12 && last.buttons.len == 8)
+    assert(last.first == 10 && last.buttons.len == 10)
     assert(dock.layout(10, 700, 1, 1, 3, 0, false).buttons.len == 0)
 }
 
 fn test_a_tiled_workspace_has_no_dock() {
     let l = dock.layout(1280, 720, 1, 1, 4, 0, true)
     assert(l.panel.width == 0 && l.buttons.len == 0 && l.keep == 0)
-    // The same dock out of a tiled workspace is there.
-    assert(dock.layout(1280, 720, 1, 1, 4, 0, false).panel.width == 656)
     assert(dock.layout(1280, 720, 0, 1, 4, 0, false).panel.width == 0)
+    // The same dock out of a tiled workspace is there.
+    assert(dock.layout(1280, 720, 1, 1, 4, 0, false).buttons.len == 4)
 }
 
 fn test_a_click_is_a_press_and_a_release_on_one_item() {
@@ -100,7 +106,7 @@ fn test_a_click_is_a_press_and_a_release_on_one_item() {
     let at = dock.hit(l, (l.icons[1].x + 3) * 256, (l.icons[1].y + 3) * 256)
     assert(at == 1)
     assert(dock.hit(l, 0, 0) == -1 && dock.hit(l, -1, 40 * 256) == -1)
-    let all = dock.items(offered(), [window(5, "glade.service")])
+    let all = dock.items(offered(), [window(5, "glade.service")], 0 as u64)
     let start = dock.click(all, 0, 0)
     assert(start.start == "hollow.service" && start.raise == 0 as u64)
     let raise = dock.click(all, 1, 1)
@@ -132,9 +138,9 @@ fn test_the_name_stands_over_its_item_and_inside_the_panel() {
     let first = dock.name_box(l, 0, 200, 16)
     assert(first.x == 0 && first.width == 216)
     let last = dock.name_box(l, 9, 200, 16)
-    assert(last.x == 656 - 216)
+    assert(last.x == 570 - 216)
     let wide = dock.name_box(l, 3, 900, 16)
-    assert(wide.x == 0 && wide.width == 656)
+    assert(wide.x == 0 && wide.width == 570)
     assert(dock.name_box(l, -1, 40, 16).width == 0 && dock.name_box(l, 10, 40, 16).width == 0)
 }
 
@@ -156,7 +162,7 @@ fn test_the_windows_are_kept_with_the_one_used_last_first() {
     dock.focused(mut all, 9 as u64)
     dock.closed(mut all, 9 as u64)
     assert(all.len == 2)
-    assert(dock.items(offered(), all)[0].window == 1 as u64)
+    assert(dock.items(offered(), all, 0 as u64)[0].window == 1 as u64)
 }
 
 fn test_the_icon_of_a_program() {

@@ -61,6 +61,8 @@ pub struct Item {
     pub label: str,
     /// The name of its icon in the toolkit's set.
     pub icon: str,
+    /// Whether the window with the focus is one of its.
+    pub focused: bool,
     pub window: u64,
 }
 
@@ -82,6 +84,8 @@ pub struct Layout {
     pub buttons: List[Box],
     pub icons: List[Box],
     pub dots: List[Box],
+    /// Where the longer mark of the program with the focus stands.
+    pub bars: List[Box],
     /// How much of the output's edge no window gets.
     pub keep: int,
 }
@@ -104,13 +108,14 @@ pub const NAME_AFTER: int = 500_000_000
 /// The programs that the session offers in their order, and then those that
 /// run without being offered, in the order of their windows. `windows` has the
 /// one used last first. A window without a unit stands for none.
-pub fn items(programs: List[Program], windows: List[Window]) -> List[Item] {
+pub fn items(programs: List[Program], windows: List[Window], focus: u64) -> List[Item] {
     var out = List[Item]()
     for p in programs {
         (mut out).push(Item {
             unit: p.unit,
             label: p.label,
             icon: if p.icon != "" then p.icon else icon_of(p.unit),
+            focused: false,
             window: used_last(windows, p.unit),
         })
     }
@@ -120,6 +125,7 @@ pub fn items(programs: List[Program], windows: List[Window]) -> List[Item] {
             unit: w.unit,
             label: named(w.unit),
             icon: icon_of(w.unit),
+            focused: false,
             window: w.id,
         })
     }
@@ -162,6 +168,7 @@ pub fn layout(w: int, h: int, num: int, den: int, count: int, first: int, tiled:
         buttons: List[Box](),
         icons: List[Box](),
         dots: List[Box](),
+        bars: List[Box](),
         keep: px(KEEP, num, den),
     }
     let left = INSET + (plate_w - (shown * pitch - GAP)) / 2
@@ -184,6 +191,7 @@ fn nothing() -> Layout {
         buttons: List[Box](),
         icons: List[Box](),
         dots: List[Box](),
+        bars: List[Box](),
         keep: 0,
     }
 }
