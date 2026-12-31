@@ -124,7 +124,9 @@ fn rest(mut s: State) {
 /// The menu key: whether a sheet is up after it. A second press closes it.
 pub fn summon(mut s: State) -> bool {
     // While the request is in flight the key changes nothing.
-    if s.phase == SENT then return false
+    if s.phase == SENT {
+        return false
+    }
     if s.open != CLOSED {
         show(mut s, CLOSED)
         return false
