@@ -149,17 +149,22 @@ pub fn summon(mut s: State) -> bool {
     false
 }
 
+/// Whether nothing of an end is under way.
+pub fn is_idle(s: State) -> bool { s.phase == IDLE }
+
 /// Say what this system is: whether the sheet is up after it.
 pub fn about(mut s: State) -> bool {
-    s.armed = -1
-    false
+    if s.phase == SENT then return false
+    show(mut s, ABOUT)
+    true
 }
 
 /// Ask whether the session is to end, without the menu before it: whether
 /// the sheet is up after it.
 pub fn ask(mut s: State) -> bool {
-    s.armed = -1
-    false
+    if s.phase != IDLE then return false
+    show(mut s, CONFIRM)
+    true
 }
 
 /// The keyboard went elsewhere. Nothing is answered.
@@ -175,7 +180,7 @@ pub fn key(mut s: State, symbol: int, press: int) -> int {
         return NONE
     }
     if symbol == TAB || symbol == LEFT || symbol == RIGHT || symbol == UP || symbol == DOWN {
-        if s.open != MENU {
+        if s.open != MENU && s.open != ABOUT {
             s.focus = 1 - s.focus
             s.revision += 1
         }
@@ -187,6 +192,10 @@ pub fn key(mut s: State, symbol: int, press: int) -> int {
 
 // What the answer in focus means; what to send.
 fn choose(mut s: State) -> int {
+    if s.open == ABOUT {
+        show(mut s, CLOSED)
+        return NONE
+    }
     if s.open == MENU {
         show(mut s, CONFIRM)
         return NONE
@@ -215,7 +224,7 @@ pub fn release(mut s: State, at: int) -> int {
     let armed = s.armed
     s.armed = -1
     if at < 0 || at != armed || s.open == CLOSED || s.phase == SENT then return NONE
-    if s.open == MENU && at != 0 then return NONE
+    if (s.open == MENU || s.open == ABOUT) && at != 0 then return NONE
     s.focus = at
     choose(mut s)
 }
@@ -268,6 +277,9 @@ pub fn view(s: State) -> View {
     if s.open == MENU {
         title = "Bough"
         first = "End Session"
+    } else if s.open == ABOUT {
+        title = "Aurora"
+        first = "Close"
     } else if s.open == CONFIRM {
         title = "End this session?"
         first = "Cancel"
