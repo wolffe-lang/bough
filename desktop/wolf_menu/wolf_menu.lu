@@ -1,0 +1,56 @@
+//! The menu under the wolf: what is in it, where each item stands, and what
+//! keys and the pointer do. It draws nothing and talks to nobody.
+
+use bough
+
+/// Nothing was chosen.
+pub const NONE: int = 0
+
+/// What this system is.
+pub const ABOUT: int = 1
+
+/// The question whether the session ends.
+pub const END: int = 2
+
+/// The menu goes and nothing was chosen.
+pub const LEAVE: int = 3
+
+/// How many items there are.
+pub const COUNT: int = 2
+
+/// The menu: the item that is marked, or -1.
+pub struct Menu {
+    pub marked: int,
+    pub revision: int,
+}
+
+/// Opened by the pointer: nothing is marked.
+pub fn new() -> Menu { Menu { marked: -1, revision: 0 } }
+
+/// What stands on an item.
+pub fn label(at: int) -> str { "" }
+
+/// Its size.
+pub fn size(num: int, den: int) -> bough.Box {
+    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+}
+
+/// The box of an item in it.
+pub fn item(num: int, den: int, at: int) -> bough.Box {
+    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+}
+
+/// The item at a pixel of the menu, or -1.
+pub fn hit(num: int, den: int, x: int, y: int) -> int { -1 }
+
+/// The pointer is over this item now, or over none.
+pub fn over(mut m: Menu, at: int) { m.marked = -1 }
+
+/// The button was let go there. Outside of all items it does nothing.
+pub fn release(m: Menu, at: int) -> int { NONE }
+
+/// A key.
+pub fn key(mut m: Menu, symbol: int, press: int) -> int {
+    m.marked = -1
+    NONE
+}

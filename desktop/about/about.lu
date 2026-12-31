@@ -1,0 +1,7 @@
+//! What About says, from the text of /etc/pax-release.
+
+/// Where PAX says what it was made of.
+pub const RELEASE: str = "/etc/pax-release"
+
+/// The lines to show.
+pub fn lines(release: str) -> List[str] { List[str]() }

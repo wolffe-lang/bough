@@ -1,0 +1,97 @@
+use bough
+use wolf_menu
+
+const KEYS: int = 1114112
+
+const RETURN: int = KEYS + 40
+
+const ESCAPE: int = KEYS + 41
+
+const DOWN: int = KEYS + 81
+
+const UP: int = KEYS + 82
+
+fn tap(mut m: wolf_menu.Menu, symbol: int) -> int {
+    let got = wolf_menu.key(mut m, symbol, 1)
+    assert(wolf_menu.key(mut m, symbol, 0) == wolf_menu.NONE)
+    got
+}
+
+fn inside(a: bough.Box, b: bough.Box) -> bool {
+    a.width > 0 &&
+        a.height > 0 &&
+        a.x >= b.x &&
+        a.y >= b.y &&
+        a.x + a.width <= b.x + b.width &&
+        a.y + a.height <= b.y + b.height
+}
+
+fn test_the_items_stand_under_each_other_in_the_menu() {
+    for scale in [[1, 1], [3, 2], [2, 1]] {
+        let whole = wolf_menu.size(scale[0], scale[1])
+        var foot = 0
+        for at in 0..wolf_menu.COUNT {
+            let r = wolf_menu.item(scale[0], scale[1], at)
+            assert(inside(r, whole) && r.y >= foot)
+            foot = r.y + r.height
+            assert(wolf_menu.hit(scale[0], scale[1], r.x, r.y) == at)
+            assert(wolf_menu.hit(scale[0], scale[1], r.x + r.width - 1, foot - 1) == at)
+            assert(wolf_menu.hit(scale[0], scale[1], r.x + r.width, r.y) == -1)
+        }
+        assert(wolf_menu.hit(scale[0], scale[1], 0, 0) == -1)
+        assert(wolf_menu.hit(scale[0], scale[1], whole.width / 2, foot) == -1)
+        assert(wolf_menu.hit(scale[0], scale[1], -1, -1) == -1)
+    }
+}
+
+fn test_about_is_first_and_the_end_is_last() {
+    assert(wolf_menu.label(0) == "About Aurora")
+    assert(wolf_menu.label(wolf_menu.COUNT - 1) == "End Session...")
+    let m = wolf_menu.new()
+    assert(wolf_menu.release(m, 0) == wolf_menu.ABOUT)
+    assert(wolf_menu.release(m, 1) == wolf_menu.END)
+}
+
+// Beside the items a button that is let go neither chooses nor closes: so
+// the click that opened the menu leaves it open.
+fn test_letting_go_beside_the_items_does_nothing() {
+    let m = wolf_menu.new()
+    assert(wolf_menu.release(m, -1) == wolf_menu.NONE)
+    assert(wolf_menu.release(m, wolf_menu.COUNT) == wolf_menu.NONE)
+}
+
+fn test_return_chooses_only_what_is_marked() {
+    var m = wolf_menu.new()
+    assert(tap(mut m, RETURN) == wolf_menu.NONE)
+    assert(tap(mut m, DOWN) == wolf_menu.NONE && m.marked == 0)
+    assert(tap(mut m, RETURN) == wolf_menu.ABOUT)
+    assert(tap(mut m, DOWN) == wolf_menu.NONE && m.marked == 1)
+    // A held key goes on moving, and never chooses.
+    assert(wolf_menu.key(mut m, RETURN, 2) == wolf_menu.NONE)
+    assert(tap(mut m, RETURN) == wolf_menu.END)
+}
+
+fn test_the_arrows_go_round_from_either_end() {
+    var m = wolf_menu.new()
+    let _ = tap(mut m, UP)
+    assert(m.marked == wolf_menu.COUNT - 1)
+    let _ = tap(mut m, DOWN)
+    assert(m.marked == 0)
+    let _ = tap(mut m, UP)
+    assert(m.marked == wolf_menu.COUNT - 1)
+    assert(tap(mut m, ESCAPE) == wolf_menu.LEAVE)
+}
+
+fn test_only_a_change_is_drawn() {
+    var m = wolf_menu.new()
+    let before = m.revision
+    wolf_menu.over(mut m, -1)
+    assert(m.revision == before)
+    wolf_menu.over(mut m, 1)
+    assert(m.marked == 1 && m.revision != before)
+    let there = m.revision
+    wolf_menu.over(mut m, 1)
+    assert(m.revision == there)
+    wolf_menu.over(mut m, -1)
+    assert(m.marked == -1 && m.revision != there)
+}

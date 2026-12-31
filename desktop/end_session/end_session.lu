@@ -17,6 +17,9 @@ pub const CONFIRM: int = 2
 /// Cancel or End now, while programs are asked.
 pub const ASKING: int = 3
 
+/// What this system is, with Close.
+pub const ABOUT: int = 4
+
 /// Nothing to send.
 pub const NONE: int = 0
 
@@ -143,6 +146,19 @@ pub fn summon(mut s: State) -> bool {
         show(mut s, ASKING)
         return true
     }
+    false
+}
+
+/// Say what this system is: whether the sheet is up after it.
+pub fn about(mut s: State) -> bool {
+    s.armed = -1
+    false
+}
+
+/// Ask whether the session is to end, without the menu before it: whether
+/// the sheet is up after it.
+pub fn ask(mut s: State) -> bool {
+    s.armed = -1
     false
 }
 

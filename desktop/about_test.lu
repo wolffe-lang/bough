@@ -1,0 +1,22 @@
+use about
+
+fn test_it_names_the_kernel_and_the_day() {
+    let got = about.lines(
+        "boreutils 0123 aa\nkernel-before 99 cc\nkernel 1ff561509a29c91686044543fdcd96f261a1bc12 bb\nsource-date-epoch 1798675200 -\n",
+    )
+    assert(got.len == 2)
+    assert(got[0] == "PAX, kernel 1ff56150")
+    assert(got[1] == "Made 2026-12-31")
+}
+
+fn test_what_is_missing_is_left_out() {
+    let got = about.lines("source-date-epoch soon -\nkernel abc\n")
+    assert(got.len == 1 && got[0] == "PAX, kernel abc")
+}
+
+fn test_a_system_that_does_not_say_is_not_given_a_version() {
+    for text in ["", "\n\n", "NAME=Linux\n", "kernel\n", "kernel  \n"] {
+        let got = about.lines(text)
+        assert(got.len == 1 && got[0] == "This system does not say its version.")
+    }
+}

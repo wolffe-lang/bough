@@ -40,7 +40,7 @@ row window-strip "$WOLF" test --deny-warnings --native desktop/window_strip_test
 row launch "$WOLF" test --deny-warnings --native desktop/launch_action_test.lu desktop/launch_bar_test.lu \
     desktop/launch_catalogue_test.lu desktop/launch_wire_test.lu
 row end-session "$WOLF" test --deny-warnings --native desktop/end_session_test.lu desktop/sheet_box_test.lu
-row wolf "$WOLF" test --deny-warnings --native desktop/wolf_mark_test.lu
+row wolf "$WOLF" test --deny-warnings --native desktop/wolf_mark_test.lu desktop/wolf_menu_test.lu desktop/about_test.lu
 row dock "$WOLF" test --deny-warnings --native desktop/dock_test.lu
 row clock-budget python3 -I -B desktop/first_light/clock_budget_test.py
 if [ "${1:-}" = --headless ]; then
