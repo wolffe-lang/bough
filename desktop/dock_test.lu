@@ -204,3 +204,27 @@ fn test_the_name_is_that_of_the_keyboard_focus_or_of_the_rested_pointer() {
     assert(dock.shown_name(resting, 0, 1000 + dock.NAME_AFTER) == 0)
     assert(dock.shown_name(dock.Hover { item: -1, since: 0 }, -1, 5) == -1)
 }
+
+// The bar's buttons for the programs stand only where no dock does.
+fn test_the_bar_has_the_buttons_only_without_the_dock() {
+    assert(!dock.buttons_in_bar(false, false))
+    assert(dock.buttons_in_bar(true, false) && dock.buttons_in_bar(false, true))
+}
+
+// A tiled workspace has no dock until the pointer rests at the bottom edge, or
+// the keyboard calls for it.
+fn test_a_tiled_workspace_brings_the_dock_back_when_it_is_asked_for() {
+    assert(dock.visible(false, false, false))
+    assert(!dock.visible(true, false, false))
+    assert(dock.visible(true, true, false) && dock.visible(true, false, true))
+}
+
+fn test_both_programs_start_by_keyboard_alone_in_a_tiled_workspace() {
+    assert(dock.visible(true, false, true))
+    let all = dock.items(offered(), [], 0 as u64)
+    let first = dock.key(0, dock.RETURN, all.len)
+    assert(dock.click(all, first.chosen, first.chosen).start == "hollow.service")
+    let over = dock.key(0, dock.TAB, all.len)
+    let second = dock.key(over.item, dock.RETURN, all.len)
+    assert(dock.click(all, second.chosen, second.chosen).start == "glade.service")
+}
