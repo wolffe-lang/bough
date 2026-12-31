@@ -1,0 +1,94 @@
+//! What the keyboard does to End Session: the menu, the question, and the
+//! wait for programs.
+
+/// No sheet is up.
+pub const CLOSED: int = 0
+/// The menu with its one item.
+pub const MENU: int = 1
+/// Cancel or End Session.
+pub const CONFIRM: int = 2
+/// Cancel or End now, while programs are asked.
+pub const ASKING: int = 3
+
+/// Nothing to send.
+pub const NONE: int = 0
+/// Ask for the session to end.
+pub const SUBMIT: int = 1
+/// Take the end back.
+pub const CANCEL_END: int = 2
+/// End without waiting for more answers.
+pub const END_NOW: int = 3
+
+/// What a sheet and the bar have to show.
+pub struct View {
+    pub open: int,
+    pub title: str,
+    pub first: str,
+    pub second: str,
+    pub focus: int,
+    pub message: str,
+}
+
+/// One attempt and the sheet in front of it.
+pub struct State {
+    open: int,
+}
+
+/// At rest, with no timer.
+pub fn new() -> State { State { open: CLOSED } }
+
+/// The menu key: whether a sheet is up after it.
+pub fn summon(mut s: State) -> bool {
+    s.open = CLOSED
+    false
+}
+
+/// The keyboard went elsewhere.
+pub fn dismiss(mut s: State) {
+    s.open = CLOSED
+}
+
+/// One key of the sheet; what to send.
+pub fn key(mut s: State, symbol: int, press: int) -> int {
+    s.open = CLOSED
+    NONE
+}
+
+/// The request went out with this tag.
+pub fn sent(mut s: State, tag: int) {
+    s.open = CLOSED
+}
+
+/// The server accepted or refused the request.
+pub fn ran(mut s: State, tag: int, outcome: int, step: int, now: int) {
+    s.open = CLOSED
+}
+
+/// The server is asking this program.
+pub fn waiting(mut s: State, turn: u64, program: str, remaining: int) {
+    s.open = CLOSED
+}
+
+/// The end was called off.
+pub fn cancelled(mut s: State, turn: u64, program: str, now: int) {
+    s.open = CLOSED
+}
+
+/// What to show.
+pub fn view(s: State) -> View {
+    View { open: s.open, title: "", first: "", second: "", focus: 0, message: "" }
+}
+
+/// The attempt that an answer belongs to.
+pub fn turn(s: State) -> u64 { 0 }
+
+/// A scalar identity for the last change of what is shown.
+pub fn revision(s: State) -> int { 0 }
+
+/// When the line in the bar goes, or -1.
+pub fn deadline(s: State) -> int { -1 }
+
+/// Take the line away once its time has passed.
+pub fn expire(mut s: State, now: int) {
+    s.open = CLOSED
+}

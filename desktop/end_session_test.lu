@@ -1,0 +1,166 @@
+use end_session
+use far
+
+const RETURN: int = 1114112 + 40
+const ESCAPE: int = 1114112 + 41
+const TAB: int = 1114112 + 43
+
+const RIGHT: int = 1114112 + 79
+
+fn tap(mut s: end_session.State, symbol: int) -> int {
+    let action = end_session.key(mut s, symbol, 1)
+    let _ = end_session.key(mut s, symbol, 0)
+    action
+}
+
+// The request is in flight and accepted, and the server is asking `program`.
+fn ending(program: str) -> end_session.State {
+    var s = end_session.new()
+    assert(end_session.summon(mut s))
+    assert(tap(mut s, RETURN) == end_session.NONE)
+    assert(tap(mut s, TAB) == end_session.NONE)
+    assert(tap(mut s, RETURN) == end_session.SUBMIT)
+    end_session.sent(mut s, 9)
+    end_session.ran(mut s, 9, far.OUTCOME_DONE, 0, 100)
+    end_session.waiting(mut s, 7, program, 2)
+    s
+}
+
+fn test_the_menu_asks_again_with_cancel_first() {
+    var s = end_session.new()
+    assert(end_session.summon(mut s))
+    assert(end_session.view(s).open == end_session.MENU)
+    assert(tap(mut s, RETURN) == end_session.NONE)
+    let v = end_session.view(s)
+    assert(v.open == end_session.CONFIRM)
+    assert(v.first == "Cancel" && v.second == "End Session")
+    assert(v.focus == 0)
+    assert(tap(mut s, RETURN) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CLOSED)
+}
+
+fn test_only_a_move_and_a_press_end_the_session() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    let _ = tap(mut s, RETURN)
+    let _ = tap(mut s, RIGHT)
+    assert(end_session.view(s).focus == 1)
+    let _ = tap(mut s, TAB)
+    assert(end_session.view(s).focus == 0)
+    let _ = tap(mut s, TAB)
+    assert(tap(mut s, RETURN) == end_session.SUBMIT)
+    assert(end_session.view(s).open != end_session.CLOSED)
+}
+
+fn test_a_held_return_never_confirms() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    assert(end_session.key(mut s, RETURN, 1) == end_session.NONE)
+    assert(end_session.key(mut s, RETURN, 2) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CONFIRM)
+    let _ = tap(mut s, TAB)
+    assert(end_session.key(mut s, RETURN, 2) == end_session.NONE)
+    assert(end_session.key(mut s, RETURN, 0) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CONFIRM)
+}
+
+fn test_escape_leaves_at_every_step_and_asks_for_nothing() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    assert(tap(mut s, ESCAPE) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    let _ = end_session.summon(mut s)
+    let _ = tap(mut s, RETURN)
+    let _ = tap(mut s, TAB)
+    assert(tap(mut s, ESCAPE) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    var waiting = ending("Glade")
+    let _ = end_session.summon(mut waiting)
+    assert(tap(mut waiting, ESCAPE) == end_session.NONE)
+    assert(end_session.view(waiting).open == end_session.CLOSED)
+    assert(end_session.view(waiting).message != "")
+}
+
+fn test_acceptance_drops_the_sheet_and_the_bar_names_the_program() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    let _ = tap(mut s, RETURN)
+    let _ = tap(mut s, TAB)
+    assert(tap(mut s, RETURN) == end_session.SUBMIT)
+    end_session.sent(mut s, 9)
+    assert(!end_session.summon(mut s))
+    end_session.ran(mut s, 8, far.OUTCOME_DONE, 0, 100)
+    assert(end_session.view(s).open != end_session.CLOSED)
+    end_session.ran(mut s, 9, far.OUTCOME_DONE, 0, 100)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    end_session.waiting(mut s, 7, "Glade", 2)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    assert(end_session.view(s).message == "Waiting for Glade. Super+M")
+}
+
+fn test_the_menu_key_offers_cancel_first_while_waiting() {
+    var s = ending("Glade")
+    assert(end_session.summon(mut s))
+    let v = end_session.view(s)
+    assert(v.open == end_session.ASKING)
+    assert(v.title == "Waiting for Glade")
+    assert(v.first == "Cancel" && v.second == "End now" && v.focus == 0)
+    assert(tap(mut s, RETURN) == end_session.CANCEL_END)
+    assert(end_session.turn(s) == 7)
+    assert(end_session.view(s).open == end_session.CLOSED)
+}
+
+fn test_end_now_needs_a_move_and_a_new_program_takes_it_back() {
+    var s = ending("Glade")
+    let _ = end_session.summon(mut s)
+    let _ = tap(mut s, RIGHT)
+    end_session.waiting(mut s, 7, "Hollow", 1)
+    assert(end_session.view(s).focus == 0)
+    assert(end_session.view(s).title == "Waiting for Hollow")
+    let _ = tap(mut s, RIGHT)
+    assert(tap(mut s, RETURN) == end_session.END_NOW)
+    assert(end_session.turn(s) == 7)
+}
+
+fn test_a_refusal_closes_the_sheet_and_says_who_for_a_while() {
+    var s = ending("Glade")
+    let _ = end_session.summon(mut s)
+    end_session.cancelled(mut s, 7, "Glade", 1000)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    assert(end_session.view(s).message == "Glade kept the session open")
+    assert(end_session.deadline(s) == 5000)
+    end_session.expire(mut s, 4999)
+    assert(end_session.view(s).message != "")
+    end_session.expire(mut s, 5000)
+    assert(end_session.view(s).message == "")
+    assert(end_session.deadline(s) == -1)
+    assert(end_session.summon(mut s))
+    assert(end_session.view(s).open == end_session.MENU)
+}
+
+fn test_cancelling_from_the_bar_names_nobody() {
+    var s = ending("Glade")
+    end_session.cancelled(mut s, 7, "", 1000)
+    assert(end_session.view(s).message == "The session stays open")
+}
+
+fn test_a_refused_request_says_so_and_can_be_asked_again() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    let _ = tap(mut s, RETURN)
+    let _ = tap(mut s, TAB)
+    let _ = tap(mut s, RETURN)
+    end_session.sent(mut s, 3)
+    end_session.ran(mut s, 3, far.OUTCOME_NOT_PERMITTED, 1, 0)
+    assert(end_session.view(s).message == "End Session is not available")
+    assert(end_session.summon(mut s))
+    assert(end_session.view(s).open == end_session.MENU)
+}
+
+fn test_a_lost_keyboard_dismisses_without_an_answer() {
+    var s = ending("Glade")
+    let _ = end_session.summon(mut s)
+    end_session.dismiss(mut s)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    assert(tap(mut s, RETURN) == end_session.NONE)
+}
