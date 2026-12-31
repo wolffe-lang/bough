@@ -112,9 +112,7 @@ fn no_file() -> far.SharedFile {
     far.SharedFile { file: fs.File { fd: -1 }, size: 0, band: List[byte]() }
 }
 
-fn blank(pins: List[launch_bar.Pin], icons: str) -> Bar {
-    var offered = List[dock.Program]()
-    for pin in pins { (mut offered).push(dock.Program { unit: pin.unit, label: pin.label }) }
+fn blank(pins: List[launch_bar.Pin], offered: List[dock.Program], icons: str) -> Bar {
     Bar {
         outputs: List[Output](),
         on: 0,
@@ -1047,7 +1045,17 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str, ic
     } else {
         launch_catalogue.offered(launch_catalogue.load(directory), true)
     }
-    var bar = blank(pins, icons)
+    // The dock takes each program's icon from the line of its offer.
+    var offered = List[dock.Program]()
+    let snapshot = launch_catalogue.load(directory)
+    for pin in pins {
+        var icon = ""
+        for app in snapshot.apps {
+            if app.unit == pin.unit { icon = copy app.icon }
+        }
+        (mut offered).push(dock.Program { unit: pin.unit, label: pin.label, icon: icon })
+    }
+    var bar = blank(pins, offered, icons)
     if control.id != 0 {
         if !far.control_watch(mut c.client, control, window_kinds()) then return 5
         bar.has_windows = true

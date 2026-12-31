@@ -110,13 +110,18 @@ pub fn items(programs: List[Program], windows: List[Window]) -> List[Item] {
         (mut out).push(Item {
             unit: p.unit,
             label: p.label,
-            icon: "",
+            icon: if p.icon != "" then p.icon else icon_of(p.unit),
             window: used_last(windows, p.unit),
         })
     }
     for w in windows {
         if w.unit == "" || holds(out, w.unit) { continue }
-        (mut out).push(Item { unit: w.unit, label: named(w.unit), icon: "", window: w.id })
+        (mut out).push(Item {
+            unit: w.unit,
+            label: named(w.unit),
+            icon: icon_of(w.unit),
+            window: w.id,
+        })
     }
     out
 }

@@ -49,7 +49,7 @@ fn tones(name: str, dark: bool) -> pigment.Tones {
     if name == "calculator" { t = [0xfff0de, 0x874622, 0xfff4e6, 0x9c532c] }
     if name == "monitor" { t = [0xebe9ff, 0x42488d, 0xf0efff, 0x535ba0] }
     if name == "downloads" { t = [0xe6fcff, 0x166a78, 0xeeffff, 0x227d88] }
-    if name == "trash" { t = [0xfff0ee, 0x9a382c, 0xfff2ec, 0xae463d] }
+    if name == "trash.app" { t = [0xfff0ee, 0x9a382c, 0xfff2ec, 0xae463d] }
     if name == "unknown" { t = [0xffefe8, 0x59473f, 0xfff5ee, 0x6c574c] }
     let at = if dark then 2 else 0
     pigment.Tones { one: rgb(t[at]), two: rgb(t[at + 1]) }
@@ -156,7 +156,7 @@ pub fn paint(
     pigment.outline_round(mut image, a, mut k, shape(l.plate, l.radius), thin, rgb(colours.rim))
     for i in 0..l.icons.len {
         let item = copy items[l.first + i]
-        icon(mut image, mut k, dir, dock.icon_of(item.unit), l.icons[i], dark)
+        icon(mut image, mut k, dir, item.icon, l.icons[i], dark)
         if item.window != 0 as u64 {
             let d = copy l.dots[i]
             pigment.fill_round(mut image, a, mut k, shape(d, d.width / 2), rgb(colours.dot))
