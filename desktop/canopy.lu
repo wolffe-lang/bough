@@ -24,6 +24,7 @@ use std.time
 use timber.letters
 use window_bar
 use window_strip
+use wolf_mark
 
 struct Output {
     id: int,
@@ -41,6 +42,7 @@ struct Picture {
     height: int,
     num: int,
     den: int,
+    wolf: bough.Box,
     clock_box: bough.Box,
     strip: window_bar.Layout,
     lane: bough.Box,
@@ -87,6 +89,11 @@ struct Bar {
     launch: launch_action.State,
     ending: end_session.State,
     sheet: end_panel.Sheet,
+    /// The wolf as it is shown, whether the pointer went down on it, and whether
+    /// the event before this one took the keyboard from the sheet.
+    wolf: bough.Box,
+    wolf_down: bool,
+    left_sheet: bool,
     dock: dock_panel.State,
     /// The dock is switched off, or could not be shown: then the bar keeps its
     /// buttons for the programs.
@@ -105,6 +112,7 @@ fn no_picture() -> Picture {
         height: 0,
         num: 1,
         den: 1,
+        wolf: bough.Box { x: 0, y: 0, width: 0, height: 0 },
         clock_box: bough.Box { x: 0, y: 0, width: 0, height: 0 },
         strip: window_bar.layout(0, 0, 1, 1, 0, false),
         lane: bough.Box { x: 0, y: 0, width: 0, height: 0 },
@@ -139,6 +147,9 @@ fn blank(pins: List[launch_bar.Pin], offered: List[dock.Program], icons: str) ->
         launch: launch_action.new(),
         ending: end_session.new(),
         sheet: end_panel.none(),
+        wolf: bough.Box { x: 0, y: 0, width: 0, height: 0 },
+        wolf_down: false,
+        left_sheet: false,
         dock: dock_panel.new(offered, icons),
         dock_off: (env.get("CANOPY_DOCK") else "") == "off",
         dock_failed: false,
@@ -246,6 +257,8 @@ fn retire(mut c: far.Connection, mut bar: Bar) -> bool {
     bar.panel = 0
     bar.surface = 0
     bar.height = 0
+    bar.wolf.width = 0
+    bar.wolf_down = false
     true
 }
 
@@ -281,12 +294,12 @@ fn place_bar(mut c: far.Connection, mut bar: Bar) -> bool {
     retire(mut c, mut bar)
 }
 
-fn clock_box(p: far.SurfaceConfigure, on: bool) -> bough.Box {
+fn clock_box(p: far.SurfaceConfigure, width: int, on: bool) -> bough.Box {
     let empty = bough.Box { x: 0, y: 0, width: 0, height: 0 }
     if !on then return empty
     let face = letters.face(p.scale_num, p.scale_den) else |_| return empty
     let out = clock.box(
-        p.width,
+        width,
         p.height,
         p.scale_num,
         p.scale_den,
@@ -299,6 +312,12 @@ fn clock_box(p: far.SurfaceConfigure, on: bool) -> bough.Box {
     if out.x < left then empty else out
 }
 
+// Where the room for buttons and titles ends: at the clock, else at the wolf,
+// and with neither at the bar's end, which is 0 to those who ask.
+fn right_edge(wolf: bough.Box, clock_box: bough.Box) -> int {
+    if clock_box.width > 0 then clock_box.x else wolf.x
+}
+
 fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) -> bool {
     if got.object != bar.surface then return true
     if got.output.id != bar.on || got.height != bar.height || bar.limit <= 0 then return false
@@ -307,20 +326,28 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
     let frame = got.width * got.height * 4
     let offset = (frame + 63) / 64 * 64
     let two = offset + frame <= bar.limit
-    let box = clock_box(got, bar.clock_on && two)
+    // The wolf is offered where the session can be ended.
+    let wolf = if far.root_closing(c.client).id != 0 {
+        wolf_mark.place(got.width, got.height, got.scale_num, got.scale_den)
+    } else {
+        bough.Box { x: 0, y: 0, width: 0, height: 0 }
+    }
+    let end = wolf_mark.before(got.width, wolf)
+    let box = clock_box(got, end, bar.clock_on && two)
+    let edge = right_edge(wolf, box)
     let list_layout = window_bar.layout(
         got.width,
         got.height,
         got.scale_num,
         got.scale_den,
-        box.x,
+        edge,
         bar.has_windows && two,
     )
     // The room for the buttons, and for what a start or the end of the
     // session says, whether the buttons are drawn or the dock holds them.
     let pins = if two { bar.pins.len } else { 0 }
     let lane = if pins > 0 {
-        launch_bar.lane(got.width, got.height, got.scale_num, got.scale_den, box.x)
+        launch_bar.lane(got.width, got.height, got.scale_num, got.scale_den, edge)
     } else {
         copy list_layout.box
     }
@@ -336,6 +363,7 @@ fn want_picture(mut c: far.Connection, mut bar: Bar, got: far.SurfaceConfigure) 
         height: got.height,
         num: got.scale_num,
         den: got.scale_den,
+        wolf: wolf,
         clock_box: box,
         strip: list_layout,
         lane: lane,
@@ -371,7 +399,15 @@ fn shown_pins(bar: Bar) -> List[launch_bar.Pin] {
 
 fn pin_layout(p: Picture, pins: List[launch_bar.Pin], message: bool) -> launch_bar.Layout {
     let ready = if p.second == 0 then List[launch_bar.Pin]() else copy pins
-    launch_bar.layout(p.width, p.height, p.num, p.den, p.clock_box.x, ready, message)
+    launch_bar.layout(
+        p.width,
+        p.height,
+        p.num,
+        p.den,
+        right_edge(p.wolf, p.clock_box),
+        ready,
+        message,
+    )
 }
 
 fn title_layout(p: Picture, pins: launch_bar.Layout) -> window_bar.Layout {
@@ -381,19 +417,23 @@ fn title_layout(p: Picture, pins: launch_bar.Layout) -> window_bar.Layout {
         p.height,
         p.num,
         p.den,
-        p.clock_box.x,
+        right_edge(p.wolf, p.clock_box),
         pins.strip_x,
         p.strip.box.width > 0,
     )
 }
 
 fn input_rects(
+    wolf: bough.Box,
     pins: launch_bar.Layout,
     strip: window_bar.Layout,
     windows: window_strip.Plan,
 ) -> List[far.Rect] {
     var rects = launch_bar.input_rects(pins)
     for rect in window_bar.input_rects(strip, windows) { (mut rects).push(copy rect) }
+    if wolf.width > 0 {
+        (mut rects).push(far.Rect { x: wolf.x, y: wolf.y, width: wolf.width, height: wolf.height })
+    }
     rects
 }
 
@@ -412,6 +452,7 @@ fn paint(
         return no_memory
     }
     bough_paint.base(mut image, mut face, p.width, p.height, p.num, p.den, p.clock_box, dark, label)
+    if p.wolf.width > 0 { wolf_mark.draw(mut image, p.wolf, bough_paint.ink(dark)) }
     launch_bar.draw(
         mut image,
         mut face,
@@ -463,6 +504,10 @@ fn keep_picture(
     out.picture.height = p.height
     out.picture.num = p.num
     out.picture.den = p.den
+    out.picture.wolf.x = p.wolf.x
+    out.picture.wolf.y = p.wolf.y
+    out.picture.wolf.width = p.wolf.width
+    out.picture.wolf.height = p.wolf.height
     out.picture.clock_box.x = p.clock_box.x
     out.picture.clock_box.y = p.clock_box.y
     out.picture.clock_box.width = p.clock_box.width
@@ -535,8 +580,12 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     if !far.surface_accept(mut c.client, surface, p.serial) then return false
     if !far.surface_attach(mut c.client, surface, buf) then return false
     if !far.surface_damage(mut c.client, surface, [whole]) then return false
-    if !far.surface_input(mut c.client, surface, false, input_rects(pins, strip, windows)) then return false
+    if !far.surface_input(mut c.client, surface, false, input_rects(p.wolf, pins, strip, windows)) then return false
     if !far.surface_commit(mut c.client, surface) then return false
+    bar.wolf.x = p.wolf.x
+    bar.wolf.y = p.wolf.y
+    bar.wolf.width = p.wolf.width
+    bar.wolf.height = p.wolf.height
     if p.second == 0 {
         far.close_memory(take file)
         // The server keeps the bytes while the committed picture needs them.
@@ -662,7 +711,7 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     if list_changed {
         let r = copy p.lane
         (mut damage).push(far.Rect { x: r.x, y: r.y, width: r.width, height: r.height })
-        if !far.surface_input(mut c.client, surface, false, input_rects(pins, strip, windows)) then return -1
+        if !far.surface_input(mut c.client, surface, false, input_rects(p.wolf, pins, strip, windows)) then return -1
     }
     if !far.surface_attach(mut c.client, surface, far.BufferId { id: id }) then return -1
     if !far.surface_damage(mut c.client, surface, damage) then return -1
@@ -715,6 +764,18 @@ fn point_of(bar: Bar) -> window_bar.Hit {
     window_bar.hit(live_strip(bar), bar.buffers.list, bar.pointer_x, bar.pointer_y)
 }
 
+// Put the sheet on the bar's output. `serial` is the menu key's, or 0.
+fn open_sheet(mut c: far.Connection, mut bar: Bar, serial: u64) -> bool {
+    for i in 0..bar.outputs.len {
+        let out = copy bar.outputs[i]
+        if out.id == bar.on {
+            return end_panel.open(mut c, mut bar.sheet, out.id, out.num, out.den, serial)
+        }
+    }
+    end_session.dismiss(mut bar.ending)
+    serial == 0 || end_panel.decline(mut c, serial)
+}
+
 fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     if e.kind == far.POINTER_ENTER {
         let p = far.as_pointer_enter(e) else |_| return false
@@ -725,6 +786,7 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         e.object == bar.pointer {
         bar.pointer = 0
         bar.edge_press = 0
+        bar.wolf_down = false
         window_strip.press(mut bar.windows, 0)
         launch_action.cancel(mut bar.launch)
     } else if bar.pointer != 0 && e.object == bar.pointer {
@@ -735,6 +797,15 @@ fn pointer_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         } else if e.kind == far.POINTER_BUTTON {
             let p = far.as_pointer_button(e) else |_| return false
             if p.button != 0 then return true
+            let wolf = wolf_mark.hit(bar.wolf, bar.pointer_x, bar.pointer_y)
+            if p.down {
+                // A press that took the keyboard from the sheet has closed it.
+                bar.wolf_down = wolf && !bar.left_sheet
+            } else {
+                let opens = wolf && bar.wolf_down
+                bar.wolf_down = false
+                if opens && end_session.summon(mut bar.ending) then return open_sheet(mut c, mut bar, 0)
+            }
             let target = point_of(bar)
             let pin = launch_bar.button(live_pins(bar), bar.pointer_x, bar.pointer_y)
             if p.down {
@@ -852,18 +923,16 @@ fn wanted(mut c: far.Connection, mut bar: Bar, got: far.ShellShowWanted) -> bool
     }
     let offered = got.name == "menus" && bar.on != 0 && far.root_closing(c.client).id != 0
     if !offered || !end_session.summon(mut bar.ending) then return end_panel.decline(mut c, got.serial)
-    for i in 0..bar.outputs.len {
-        let out = copy bar.outputs[i]
-        if out.id == bar.on {
-            return end_panel.open(mut c, mut bar.sheet, out.id, out.num, out.den, got.serial)
-        }
-    }
-    end_session.dismiss(mut bar.ending)
-    end_panel.decline(mut c, got.serial)
+    open_sheet(mut c, mut bar, got.serial)
 }
 
 fn pressed(mut c: far.Connection, mut bar: Bar, got: far.KeyboardKey) -> bool {
     let action = end_session.key(mut bar.ending, got.symbol, got.press)
+    answer(mut c, mut bar, action)
+}
+
+// Send what the sheet was answered with.
+fn answer(mut c: far.Connection, mut bar: Bar, action: int) -> bool {
     let root = far.root_closing(c.client)
     if action == end_session.SUBMIT {
         bar.tag = next_tag(bar)
@@ -886,6 +955,8 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     let now = time.monotonic_ns() / 1000000
     var mine = true
     var okay = true
+    let pointed = end_panel.point(mut bar.sheet, mut bar.ending, e) else |_| return false
+    if pointed != end_session.NONE && !answer(mut c, mut bar, pointed) then return false
     if e.kind == far.SHELL_SHOW_WANTED {
         let got = far.as_shell_show_wanted(e) else |_| return false
         okay = wanted(mut c, mut bar, got)
@@ -913,7 +984,10 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         okay = pressed(mut c, mut bar, got)
     } else if e.kind == far.KEYBOARD_LEAVE && bar.sheet.surface != 0 {
         let got = far.as_keyboard_leave(e) else |_| return false
-        if got.surface.id == bar.sheet.surface { end_session.dismiss(mut bar.ending) }
+        if got.surface.id == bar.sheet.surface {
+            end_session.dismiss(mut bar.ending)
+            bar.left_sheet = true
+        }
     } else if e.kind == far.CLOSING_WAITING {
         let got = far.as_closing_waiting(e) else |_| return false
         end_session.waiting(mut bar.ending, got.turn, got.program, got.remaining)
@@ -929,6 +1003,7 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
         mine = false
     }
     if !mine { okay = update(mut c, mut bar, e) }
+    if e.kind != far.KEYBOARD_LEAVE { bar.left_sheet = false }
     if !okay then return false
     if before != end_session.revision(bar.ending) { bar.windows_dirty = true }
     if end_session.view(bar.ending).open == end_session.CLOSED then return end_panel.close(mut c, mut bar.sheet)

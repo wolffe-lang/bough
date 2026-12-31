@@ -1,9 +1,11 @@
 //! The sheet End Session asks on: an overlay with the keyboard, apart from
 //! the bar. It draws what `end_session` says and sends what it answers.
+//! It follows the pointer over its answers.
 
 use end_session
 use far
 use pigment
+use sheet_box
 use theme
 use timber.letters
 
@@ -23,6 +25,9 @@ pub struct Sheet {
     num: int,
     den: int,
     drawn: int,
+    pointer: int,
+    x: int,
+    y: int,
 }
 
 /// No sheet.
@@ -38,6 +43,9 @@ pub fn none() -> Sheet {
         num: 1,
         den: 1,
         drawn: -1,
+        pointer: 0,
+        x: 0,
+        y: 0,
     }
 }
 
@@ -98,6 +106,7 @@ pub fn close(mut c: far.Connection, mut s: Sheet) -> bool {
     s.surface = 0
     s.pool = 0
     s.wanted = 0
+    s.pointer = 0
     okay
 }
 
@@ -187,20 +196,15 @@ fn paint(s: Sheet, v: end_session.View, dark: bool) -> List[u32] ! {no_memory} {
     let pad = px(16, s.num, s.den)
     let glyph = letters.height(face, 0)
     middle(mut image, mut face, pad, px(20, s.num, s.den), s.width - 2 * pad, v.title, ink)
-    let gap = px(12, s.num, s.den)
-    let high = px(32, s.num, s.den)
-    let top = s.height - pad - high
-    let count = if v.second == "" then 1 else 2
-    let wide = (s.width - 2 * pad - (count - 1) * gap) / count
-    for i in 0..count {
-        let x = pad + i * (wide + gap)
+    for i in 0..answers(v) {
+        let at = sheet_box.answer(s.width, s.height, s.num, s.den, i)
         let chosen = i == v.focus
         // The one in focus has a frame three times as thick, in the ink.
         let thick = if chosen then 3 * thin else thin
         let edge = if chosen then copy ink else copy line
-        frame(mut image, x, top, wide, high, thick, edge, copy fill)
+        frame(mut image, at.x, at.y, at.width, at.height, thick, edge, copy fill)
         let label = if i == 0 then v.first else v.second
-        middle(mut image, mut face, x, top + (high - glyph) / 2, wide, label, ink)
+        middle(mut image, mut face, at.x, at.y + (at.height - glyph) / 2, at.width, label, ink)
     }
     var pixels = List[u32]()
     for row in 0..s.height {
@@ -209,6 +213,45 @@ fn paint(s: Sheet, v: end_session.View, dark: bool) -> List[u32] ! {no_memory} {
     pigment.end_bitmap(take image)
     letters.end(take face)
     pixels
+}
+
+fn answers(v: end_session.View) -> int { if v.second == "" then 1 else 2 }
+
+// The answer under the pointer, or -1. While the picture is behind what there
+// is to answer, nothing is.
+fn pointed(s: Sheet, v: end_session.View, revision: int) -> int {
+    if s.pointer == 0 || s.drawn != revision then return -1
+    sheet_box.hit(s.width, s.height, s.num, s.den, answers(v), s.x, s.y)
+}
+
+/// What the pointer does on the sheet; what to send.
+pub fn point(mut s: Sheet, mut state: end_session.State, e: far.Event) -> int ! {bad_event} {
+    if s.surface == 0 then return end_session.NONE
+    if e.kind == far.POINTER_ENTER {
+        let got = far.as_pointer_enter(e) else |_| return bad_event
+        s.pointer = if got.surface.id == s.surface then e.object else 0
+        s.x = got.x
+        s.y = got.y
+    } else if s.pointer == 0 || e.object != s.pointer {
+        return end_session.NONE
+    } else if e.kind == far.POINTER_LEAVE || e.kind == far.POINTER_GONE {
+        s.pointer = 0
+        end_session.press(mut state, -1)
+    } else if e.kind == far.POINTER_MOTION {
+        let got = far.as_pointer_motion(e) else |_| return bad_event
+        s.x = got.x
+        s.y = got.y
+    } else if e.kind == far.POINTER_BUTTON {
+        let got = far.as_pointer_button(e) else |_| return bad_event
+        if got.button != 0 then return end_session.NONE
+        let at = pointed(s, end_session.view(state), end_session.revision(state))
+        if got.down {
+            end_session.press(mut state, at)
+        } else {
+            return end_session.release(mut state, at)
+        }
+    }
+    end_session.NONE
 }
 
 /// Draw into the pool that has arrived and show it.

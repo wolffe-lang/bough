@@ -23,6 +23,11 @@ fn paint_text(
     letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
 }
 
+/// The colour of the bar's words and marks.
+pub fn ink(dark: bool) -> pigment.Color {
+    rgb(theme.colour(theme.usual(), dark, theme.TEXT))
+}
+
 /// Paint the base of one bar before its interactive parts.
 pub fn base(
     mut image: pigment.Bitmap,

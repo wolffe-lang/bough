@@ -40,7 +40,7 @@ Press and release the same button to ask the manager to start that program. The 
 
 ## End Session
 
-Super+M opens a sheet over the desktop with one item, End Session, and then asks again with Cancel in focus. Tab or the arrows move the focus, Return answers, Escape leaves. A held or repeated Return never answers. While Horizon asks programs to close, the bar names the one being asked, and Super+M offers Cancel and End now, again with Cancel in focus. A program that refuses stops the end and the bar says which. The bar itself still never takes the keyboard; only the sheet does, while it is up. The line in the bar needs at least one program button.
+The wolf at the right end of the bar, or Super+M, opens a sheet over the desktop with one item, End Session, and then asks again with Cancel in focus. A click on an answer counts when the button went down and up on it. The item stands where the question has Cancel, so a second click in the same place ends nothing. A press on the wolf closes the sheet again. With the keyboard, Tab or the arrows move the focus, Return answers, Escape leaves. A held or repeated Return never answers. While Horizon asks programs to close, the bar names the one being asked, and Super+M offers Cancel and End now, again with Cancel in focus. A program that refuses stops the end and the bar says which. The bar itself still never takes the keyboard; only the sheet does, while it is up. The line in the bar needs at least one program button.
 
 ## Dock
 
