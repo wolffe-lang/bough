@@ -88,6 +88,10 @@ struct Bar {
     ending: end_session.State,
     sheet: end_panel.Sheet,
     dock: dock_panel.State,
+    /// The dock is switched off, or could not be shown: then the bar keeps its
+    /// buttons for the programs.
+    dock_off: bool,
+    dock_failed: bool,
     next: Picture,
     buffers: Buffers,
 }
@@ -136,6 +140,8 @@ fn blank(pins: List[launch_bar.Pin], offered: List[dock.Program], icons: str) ->
         ending: end_session.new(),
         sheet: end_panel.none(),
         dock: dock_panel.new(offered, icons),
+        dock_off: (env.get("CANOPY_DOCK") else "") == "off",
+        dock_failed: false,
         next: no_picture(),
         buffers: Buffers {
             picture: no_picture(),
@@ -357,6 +363,12 @@ fn refresh_clock(mut c: clock.Clock) {
     let _ = clock.refresh(mut c, clock.system_sample(wall, mono), true)
 }
 
+// The buttons that the bar draws: none while the dock holds the programs.
+fn shown_pins(bar: Bar) -> List[launch_bar.Pin] {
+    if dock.buttons_in_bar(bar.dock_off, bar.dock_failed) then return copy bar.pins
+    List[launch_bar.Pin]()
+}
+
 fn pin_layout(p: Picture, pins: List[launch_bar.Pin], message: bool) -> launch_bar.Layout {
     let ready = if p.second == 0 then List[launch_bar.Pin]() else copy pins
     launch_bar.layout(p.width, p.height, p.num, p.den, p.clock_box.x, ready, message)
@@ -485,7 +497,7 @@ fn show_picture(mut c: far.Connection, mut bar: Bar, got: far.PoolReady) -> bool
     if p.clock_box.width > 0 { refresh_clock(mut bar.watch) }
     let label = clock.label(bar.watch)
     let feedback = feedback_of(bar)
-    let pins = pin_layout(p, bar.pins, feedback.message != "")
+    let pins = pin_layout(p, shown_pins(bar), feedback.message != "")
     let strip = title_layout(p, pins)
     let windows = window_bar.fit(strip, p.num, p.den, bar.windows) else |_| return false
     let pixels = paint(p, bar.dark, label, pins, strip, windows, feedback) else |_| return false
@@ -612,7 +624,7 @@ fn show_updates(mut c: far.Connection, mut bar: Bar) -> int {
     if !use_first && !bar.buffers.second_free then return 0
     let p = copy bar.buffers.picture
     let feedback = feedback_of(bar)
-    let pins = pin_layout(p, bar.pins, feedback.message != "")
+    let pins = pin_layout(p, shown_pins(bar), feedback.message != "")
     let strip = title_layout(p, pins)
     let feedback_changed = bar.buffers.feedback_key != feedback_revision(bar)
     let windows = if bar.windows_dirty {
@@ -686,7 +698,7 @@ fn focus_window(mut c: far.Connection, mut bar: Bar, id: u64) -> bool {
 }
 
 fn live_pins(bar: Bar) -> launch_bar.Layout {
-    pin_layout(bar.buffers.picture, bar.pins, bar.buffers.feedback_message)
+    pin_layout(bar.buffers.picture, shown_pins(bar), bar.buffers.feedback_message)
 }
 
 fn live_strip(bar: Bar) -> window_bar.Layout {
@@ -835,7 +847,7 @@ fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
 // The menu key opens or closes the sheet. Every other part is declined, so
 // that the server does not wait with the keys.
 fn wanted(mut c: far.Connection, mut bar: Bar, got: far.ShellShowWanted) -> bool {
-    if got.name == "search" && bar.on != 0 {
+    if got.name == "search" && bar.on != 0 && !dock.buttons_in_bar(bar.dock_off, bar.dock_failed) {
         return dock_panel.summon(mut c, mut bar.dock, got.serial)
     }
     let offered = got.name == "menus" && bar.on != 0 && far.root_closing(c.client).id != 0
@@ -925,10 +937,11 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
 
 // The dock stands on the output that the bar stands on.
 fn place_dock(mut c: far.Connection, mut bar: Bar) -> bool {
+    if dock.buttons_in_bar(bar.dock_off, bar.dock_failed) then return dock_panel.sync(mut c, mut bar.dock, 0, 0, 0, 1, 1)
     for i in 0..bar.outputs.len {
         let out = copy bar.outputs[i]
         if out.id == bar.on {
-            return dock_panel.sync(
+            if dock_panel.sync(
                 mut c,
                 mut bar.dock,
                 out.id,
@@ -936,7 +949,12 @@ fn place_dock(mut c: far.Connection, mut bar: Bar) -> bool {
                 out.height,
                 out.num,
                 out.den,
-            )
+            ) {
+                return true
+            }
+            // The bar is made anew, with its buttons.
+            bar.dock_failed = true
+            return retire(mut c, mut bar) && place_bar(mut c, mut bar)
         }
     }
     dock_panel.sync(mut c, mut bar.dock, 0, 0, 0, 1, 1)

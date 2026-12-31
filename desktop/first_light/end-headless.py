@@ -24,7 +24,7 @@ key super+m
 wait panels 3
 type \n\n
 wait panels 2
-screen 128 16
+screen 512 724
 press left
 release left
 wait windows 1

@@ -97,7 +97,7 @@ wait windows 0
     if any(c.isspace() for path in (canopy, catalogue) for c in str(path)):
         raise ValueError('headless shell arguments cannot have whitespace')
     trace, stdout, stderr = (work / name for name in ('trace', 'stdout', 'stderr'))
-    env = dict(os.environ, HOME=str(home), SHELL='/bin/sh', LC_ALL='C', CANOPY_CLOCK='off',
+    env = dict(os.environ, HOME=str(home), SHELL='/bin/sh', LC_ALL='C', CANOPY_CLOCK='off', CANOPY_DOCK='off',
                CANOPY_FIRST_LIGHT_TRACE=str(trace))
     env.pop('HORIZON_FD', None)
     env.pop('HORIZON_SOCKET', None)
