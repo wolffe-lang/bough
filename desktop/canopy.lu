@@ -835,6 +835,9 @@ fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
 // The menu key opens or closes the sheet. Every other part is declined, so
 // that the server does not wait with the keys.
 fn wanted(mut c: far.Connection, mut bar: Bar, got: far.ShellShowWanted) -> bool {
+    if got.name == "search" && bar.on != 0 {
+        return dock_panel.summon(mut c, mut bar.dock, got.serial)
+    }
     let offered = got.name == "menus" && bar.on != 0 && far.root_closing(c.client).id != 0
     if !offered || !end_session.summon(mut bar.ending) then return end_panel.decline(mut c, got.serial)
     for i in 0..bar.outputs.len {

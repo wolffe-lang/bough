@@ -415,11 +415,11 @@ pub fn shown_name(h: Hover, keyed: int, now: int) -> int {
 /// Whether the bar keeps its buttons for the programs: only where the dock is
 /// switched off or could not be shown.
 pub fn buttons_in_bar(switched_off: bool, failed: bool) -> bool {
-    false
+    switched_off || failed
 }
 
 /// Whether the dock is on the screen. A tiled workspace has none until the
 /// pointer rests at the bottom edge or the keyboard calls for it.
 pub fn visible(tiled: bool, at_edge: bool, keyed: bool) -> bool {
-    false
+    !tiled || at_edge || keyed
 }
