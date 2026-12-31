@@ -43,6 +43,8 @@ const DOT: int = 4
 pub struct Program {
     pub unit: str,
     pub label: str,
+    /// The icon line of the offer, or "".
+    pub icon: str,
 }
 
 /// A window, with the unit that the server says started it, or "" where it
@@ -57,6 +59,8 @@ pub struct Window {
 pub struct Item {
     pub unit: str,
     pub label: str,
+    /// The name of its icon in the toolkit's set.
+    pub icon: str,
     pub window: u64,
 }
 
@@ -103,11 +107,16 @@ pub const NAME_AFTER: int = 500_000_000
 pub fn items(programs: List[Program], windows: List[Window]) -> List[Item] {
     var out = List[Item]()
     for p in programs {
-        (mut out).push(Item { unit: p.unit, label: p.label, window: used_last(windows, p.unit) })
+        (mut out).push(Item {
+            unit: p.unit,
+            label: p.label,
+            icon: "",
+            window: used_last(windows, p.unit),
+        })
     }
     for w in windows {
         if w.unit == "" || holds(out, w.unit) { continue }
-        (mut out).push(Item { unit: w.unit, label: named(w.unit), window: w.id })
+        (mut out).push(Item { unit: w.unit, label: named(w.unit), icon: "", window: w.id })
     }
     out
 }

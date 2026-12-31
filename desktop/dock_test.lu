@@ -1,6 +1,8 @@
 use dock
 
-fn program(unit: str, label: str) -> dock.Program { dock.Program { unit: unit, label: label } }
+fn program(unit: str, label: str) -> dock.Program {
+    dock.Program { unit: unit, label: label, icon: "" }
+}
 
 fn window(id: int, unit: str) -> dock.Window { dock.Window { id: id as u64, unit: unit } }
 
@@ -24,6 +26,13 @@ fn test_the_offered_programs_come_first_and_then_what_else_runs() {
     // One button for a program with several windows, the one used last.
     assert(got[2].unit == "other.service" && got[2].window == 7 as u64)
     assert(got[2].label == "other")
+    // The icon that the offer names, or else one by what the unit is.
+    assert(got[0].icon == "terminal" && got[1].icon == "files" && got[2].icon == "other")
+    let named = dock.items(
+        [dock.Program { unit: "hollow.service", label: "Hollow", icon: "grove" }],
+        [],
+    )
+    assert(named[0].icon == "grove")
 }
 
 fn test_the_plate_stands_at_the_bottom_in_the_middle() {
