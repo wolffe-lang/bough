@@ -39,7 +39,8 @@ row clock-zone "$WOLF" test --deny-warnings --native desktop/clock_zone_test.lu
 row window-strip "$WOLF" test --deny-warnings --native desktop/window_strip_test.lu desktop/window_bar_test.lu
 row launch "$WOLF" test --deny-warnings --native desktop/launch_action_test.lu desktop/launch_bar_test.lu \
     desktop/launch_catalogue_test.lu desktop/launch_wire_test.lu
-row end-session "$WOLF" test --deny-warnings --native desktop/end_session_test.lu
+row end-session "$WOLF" test --deny-warnings --native desktop/end_session_test.lu desktop/sheet_box_test.lu
+row wolf "$WOLF" test --deny-warnings --native desktop/wolf_mark_test.lu
 row dock "$WOLF" test --deny-warnings --native desktop/dock_test.lu
 row clock-budget python3 -I -B desktop/first_light/clock_budget_test.py
 if [ "${1:-}" = --headless ]; then
@@ -52,6 +53,8 @@ if [ "${1:-}" = --headless ]; then
         target/native/canopy target/native/horizon-steady "$work"
     python3 -I -B desktop/first_light/end-headless.py target/native/horizon-headless \
         target/native/canopy target/native/horizon-manager target/native/horizon-close-probe "$work"
+    python3 -I -B desktop/first_light/mouse-headless.py target/native/horizon-headless \
+        target/native/canopy target/native/horizon-manager "$work"
     python3 -I -B desktop/first_light/dock-headless.py target/native/horizon-headless \
         target/native/canopy target/native/horizon-manager target/native/horizon-close-probe "$work"
 fi
