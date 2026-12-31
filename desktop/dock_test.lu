@@ -1,0 +1,110 @@
+use dock
+
+fn program(unit: str, label: str) -> dock.Program { dock.Program { unit: unit, label: label } }
+
+fn window(id: int, unit: str) -> dock.Window { dock.Window { id: id as u64, unit: unit } }
+
+fn offered() -> List[dock.Program] {
+    [program("hollow.service", "Hollow"), program("glade.service", "Glade")]
+}
+
+fn test_the_offered_programs_come_first_and_then_what_else_runs() {
+    let got = dock.items(
+        offered(),
+        [
+            window(7, "other.service"),
+            window(3, "hollow.service"),
+            window(2, "other.service"),
+            window(9, ""),
+        ],
+    )
+    assert(got.len == 3)
+    assert(got[0].unit == "hollow.service" && got[0].label == "Hollow" && got[0].window == 3 as u64)
+    assert(got[1].unit == "glade.service" && got[1].window == 0 as u64)
+    // One button for a program with several windows, the one used last.
+    assert(got[2].unit == "other.service" && got[2].window == 7 as u64)
+    assert(got[2].label == "other")
+}
+
+fn test_the_plate_stands_at_the_bottom_in_the_middle() {
+    let l = dock.layout(1280, 720, 1, 1, 10, 0, false)
+    assert(l.panel.x == 312 && l.panel.y == 628 && l.panel.width == 656 && l.panel.height == 88)
+    assert(l.plate.x == 8 && l.plate.y == 8 && l.plate.width == 640 && l.plate.height == 72)
+    assert(l.radius == 22 && l.buttons.len == 10 && l.icons.len == 10 && l.dots.len == 10)
+    // Ten icons of 48 with 12 between them, in the middle of the plate.
+    assert(
+        l.icons[0].x == 34 &&
+            l.icons[0].y == 16 &&
+            l.icons[0].width == 48 &&
+            l.icons[0].height == 48,
+    )
+    assert(l.icons[1].x == 94 && l.icons[9].x == 574)
+    assert(
+        l.buttons[0].x == 28 &&
+            l.buttons[0].width == 60 &&
+            l.buttons[0].y == 8 &&
+            l.buttons[0].height == 72,
+    )
+    assert(l.dots[0].x == 56 && l.dots[0].y == 68 && l.dots[0].width == 4 && l.dots[0].height == 4)
+    let two = dock.layout(1280, 720, 1, 1, 2, 0, false)
+    assert(two.icons[0].x == 274 && two.icons[1].x == 334)
+}
+
+fn test_two_pixels_a_point_and_a_fraction_of_one() {
+    let l = dock.layout(2560, 1440, 2, 1, 2, 0, false)
+    assert(l.panel.x == 624 && l.panel.y == 1256 && l.panel.width == 1312 && l.panel.height == 176)
+    assert(l.plate.width == 1280 && l.plate.height == 144 && l.radius == 44)
+    assert(l.icons[0].width == 96 && l.icons[0].x == 548 && l.icons[1].x == 668)
+    let f = dock.layout(1920, 1080, 3, 2, 2, 0, false)
+    assert(
+        f.panel.width == 984 &&
+            f.panel.height == 132 &&
+            f.plate.width == 960 &&
+            f.icons[0].width == 72,
+    )
+}
+
+fn test_a_narrow_output_shrinks_and_then_scrolls_and_never_caps() {
+    let l = dock.layout(400, 700, 1, 1, 6, 0, false)
+    assert(l.panel.width == 400 && l.panel.x == 0 && l.plate.width == 384)
+    assert(l.buttons.len == 6 && l.icons[0].width == 46)
+    let many = dock.layout(400, 700, 1, 1, 20, 0, false)
+    assert(many.buttons.len == 8 && many.icons[0].width == 32 && many.first == 0)
+    let last = dock.layout(400, 700, 1, 1, 20, 19, false)
+    assert(last.first == 12 && last.buttons.len == 8)
+    assert(dock.layout(10, 700, 1, 1, 3, 0, false).buttons.len == 0)
+}
+
+fn test_a_tiled_workspace_has_no_dock() {
+    let l = dock.layout(1280, 720, 1, 1, 4, 0, true)
+    assert(l.panel.width == 0 && l.buttons.len == 0)
+    assert(dock.layout(1280, 720, 0, 1, 4, 0, false).panel.width == 0)
+}
+
+fn test_a_click_is_a_press_and_a_release_on_one_item() {
+    let l = dock.layout(1280, 720, 1, 1, 2, 0, false)
+    let at = dock.hit(l, (l.icons[1].x + 3) * 256, (l.icons[1].y + 3) * 256)
+    assert(at == 1)
+    assert(dock.hit(l, 0, 0) == -1 && dock.hit(l, -1, 40 * 256) == -1)
+    let all = dock.items(offered(), [window(5, "glade.service")])
+    let start = dock.click(all, 0, 0)
+    assert(start.start == "hollow.service" && start.raise == 0 as u64)
+    let raise = dock.click(all, 1, 1)
+    assert(raise.start == "" && raise.raise == 5 as u64)
+    for c in [dock.click(all, 0, 1), dock.click(all, -1, -1), dock.click(all, 2, 2)] {
+        assert(c.start == "" && c.raise == 0 as u64)
+    }
+}
+
+fn test_the_name_waits_for_the_pointer_to_rest() {
+    let none = dock.Hover { item: -1, since: 0 }
+    assert(dock.name_due(none) == -1)
+    let on = dock.hover(none, 1, 1000)
+    assert(dock.name_due(on) == 1000 + dock.NAME_AFTER)
+    // Moving within a button starts nothing anew.
+    let still = dock.hover(on, 1, 2000)
+    assert(still.since == 1000)
+    let other = dock.hover(still, 0, 3000)
+    assert(other.since == 3000 && other.item == 0)
+    assert(dock.name_due(dock.hover(other, -1, 4000)) == -1)
+}
