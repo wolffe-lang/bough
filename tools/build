@@ -41,5 +41,7 @@ printf '%s\n' 'PASS build.canopy'
 if [ "${1:-}" = --witness ]; then
     "$WOLF" build --deny-warnings "$HORIZON_ROOT/server/headless.lu" -o target/native/horizon-headless
     "$WOLF" build --deny-warnings "$HORIZON_ROOT/server/steady.lu" -o target/native/horizon-steady
+    "$WOLF" build --deny-warnings "$HORIZON_ROOT/server/session_manager.lu" -o target/native/horizon-manager
+    "$WOLF" build --deny-warnings "$HORIZON_ROOT/server/managed_probe.lu" -o target/native/horizon-close-probe
     printf '%s\n' 'PASS build.witness-programs'
 fi

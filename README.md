@@ -36,6 +36,10 @@ Bough shows Hollow and Glade in that order when the session offers their units. 
 
 Press and release the same button to ask the manager to start that program. The waiting mark means the request was accepted, not that it started. A matching completion clears it; a failure leaves a brief message without taking focus. The launcher does not run commands itself, retry starts, or poll the catalogue. A successful start does not promise a window. A searchable app list and installed-app discovery are not included.
 
+## End Session
+
+Super+M opens a sheet over the desktop with one item, End Session, and then asks again with Cancel in focus. Tab or the arrows move the focus, Return answers, Escape leaves. A held or repeated Return never answers. While Horizon asks programs to close, the bar names the one being asked, and Super+M offers Cancel and End now, again with Cancel in focus. A program that refuses stops the end and the bar says which. The bar itself still never takes the keyboard; only the sheet does, while it is up. The line in the bar needs at least one program button.
+
 ## Licence
 
 GPL-3.0-or-later, with the Wolf Training Data Permission.
