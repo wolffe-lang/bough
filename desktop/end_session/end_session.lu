@@ -77,6 +77,7 @@ pub struct State {
     note: List[byte],
     expires: int,
     revision: int,
+    armed: int,
 }
 
 /// At rest, with no timer.
@@ -91,6 +92,7 @@ pub fn new() -> State {
         note: List[byte](),
         expires: -1,
         revision: 0,
+        armed: -1,
     }
 }
 
@@ -179,6 +181,15 @@ pub fn key(mut s: State, symbol: int, press: int) -> int {
     let action = if s.focus == 0 then CANCEL_END else END_NOW
     show(mut s, CLOSED)
     action
+}
+
+/// The pointer went down on this answer of the sheet, or on none with -1.
+pub fn press(mut s: State, at: int) { s.armed = -1 }
+
+/// The pointer was let go on this answer, or on none; what to send.
+pub fn release(mut s: State, at: int) -> int {
+    s.armed = -1
+    NONE
 }
 
 /// The request went out with this tag.

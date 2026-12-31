@@ -1,0 +1,42 @@
+use sheet_box
+
+fn test_two_answers_stand_side_by_side_inside_the_sheet() {
+    let a = sheet_box.answer(340, 104, 1, 1, 0)
+    let b = sheet_box.answer(340, 104, 1, 1, 1)
+    assert(a.x == 16 && a.y == 56 && a.width == 148 && a.height == 32)
+    assert(b.x == 176 && b.y == 56 && b.width == 148 && b.height == 32)
+}
+
+fn test_only_an_answer_is_hit() {
+    for scale in 1..4 {
+        let w = 340 * scale
+        let h = 104 * scale
+        for at in 0..2 {
+            let r = sheet_box.answer(w, h, scale, 1, at)
+            let last = r.x + r.width - 1
+            let foot = r.y + r.height - 1
+            for y in [r.y, foot] {
+                assert(sheet_box.hit(w, h, scale, 1, 2, r.x * 256, y * 256) == at)
+                assert(sheet_box.hit(w, h, scale, 1, 2, last * 256 + 255, y * 256 + 255) == at)
+                assert(sheet_box.hit(w, h, scale, 1, 2, r.x * 256 - 1, y * 256) == -1)
+                assert(sheet_box.hit(w, h, scale, 1, 2, (last + 1) * 256, y * 256) == -1)
+            }
+            assert(sheet_box.hit(w, h, scale, 1, 2, r.x * 256, r.y * 256 - 1) == -1)
+            assert(sheet_box.hit(w, h, scale, 1, 2, r.x * 256, (foot + 1) * 256) == -1)
+        }
+    }
+    assert(sheet_box.hit(340, 104, 1, 1, 2, -1, 60 * 256) == -1)
+}
+
+// A second click in the same place, by a quick hand, finds Cancel there.
+fn test_the_menu_item_stands_where_the_question_has_cancel() {
+    var found = 0
+    for y in 0..104 {
+        for x in 0..340 {
+            if sheet_box.hit(340, 104, 1, 1, 1, x * 256, y * 256) < 0 { continue }
+            found += 1
+            assert(sheet_box.hit(340, 104, 1, 1, 2, x * 256, y * 256) == 0)
+        }
+    }
+    assert(found > 0)
+}

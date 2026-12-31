@@ -166,3 +166,66 @@ fn test_a_lost_keyboard_dismisses_without_an_answer() {
     assert(end_session.view(s).open == end_session.CLOSED)
     assert(tap(mut s, RETURN) == end_session.NONE)
 }
+
+fn click(mut s: end_session.State, at: int) -> int {
+    end_session.press(mut s, at)
+    end_session.release(mut s, at)
+}
+
+fn test_a_click_answers_as_return_does() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    assert(click(mut s, 0) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CONFIRM)
+    assert(click(mut s, 0) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    let _ = end_session.summon(mut s)
+    let _ = click(mut s, 0)
+    assert(click(mut s, 1) == end_session.SUBMIT)
+    // The request is on its way: a second click is nothing.
+    assert(click(mut s, 1) == end_session.NONE)
+    assert(click(mut s, 0) == end_session.NONE)
+    var asked = ending("Glade")
+    let _ = end_session.summon(mut asked)
+    assert(click(mut asked, 1) == end_session.END_NOW)
+    var kept = ending("Glade")
+    let _ = end_session.summon(mut kept)
+    assert(click(mut kept, 0) == end_session.CANCEL_END)
+}
+
+fn test_a_press_counts_only_where_it_is_let_go() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    let _ = click(mut s, 0)
+    for pair in [[1, 0], [0, 1], [1, -1], [-1, 1], [-1, -1]] {
+        end_session.press(mut s, pair[0])
+        assert(end_session.release(mut s, pair[1]) == end_session.NONE)
+        assert(end_session.view(s).open == end_session.CONFIRM)
+        assert(end_session.view(s).focus == 0)
+    }
+    // A release without a press of its own is nothing either.
+    assert(end_session.release(mut s, 1) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CONFIRM)
+}
+
+fn test_a_sheet_that_changes_under_the_hand_is_not_answered() {
+    var s = ending("Glade")
+    let _ = end_session.summon(mut s)
+    end_session.press(mut s, 1)
+    end_session.waiting(mut s, 7, "Hollow", 1)
+    assert(end_session.release(mut s, 1) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.ASKING)
+    var menu = end_session.new()
+    let _ = end_session.summon(mut menu)
+    end_session.press(mut menu, 0)
+    let _ = tap(mut menu, RETURN)
+    assert(end_session.release(mut menu, 0) == end_session.NONE)
+    assert(end_session.view(menu).open == end_session.CONFIRM)
+}
+
+fn test_the_menu_has_one_answer_only() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    assert(click(mut s, 1) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.MENU)
+}

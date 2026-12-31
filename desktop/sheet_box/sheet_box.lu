@@ -1,0 +1,21 @@
+//! Where the sheet's answers stand, for drawing them and for the pointer.
+
+use bough
+
+/// The box of answer `at`, 0 or 1, on a sheet of this size.
+pub fn answer(width: int, height: int, num: int, den: int, at: int) -> bough.Box {
+    bough.Box { x: 0, y: 0, width: 0, height: 0 }
+}
+
+/// The answer at a fixed-point surface position, or -1. A sheet has `count`.
+pub fn hit(
+    width: int,
+    height: int,
+    num: int,
+    den: int,
+    count: int,
+    x_fixed: int,
+    y_fixed: int,
+) -> int {
+    -1
+}
