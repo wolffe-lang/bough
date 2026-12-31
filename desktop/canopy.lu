@@ -7,6 +7,8 @@ use bough_panel
 use bough_paint
 use bough_trace
 use clock
+use dock
+use dock_panel
 use end_panel
 use end_session
 use far
@@ -85,6 +87,7 @@ struct Bar {
     launch: launch_action.State,
     ending: end_session.State,
     sheet: end_panel.Sheet,
+    dock: dock_panel.State,
     next: Picture,
     buffers: Buffers,
 }
@@ -109,7 +112,9 @@ fn no_file() -> far.SharedFile {
     far.SharedFile { file: fs.File { fd: -1 }, size: 0, band: List[byte]() }
 }
 
-fn blank(pins: List[launch_bar.Pin]) -> Bar {
+fn blank(pins: List[launch_bar.Pin], icons: str) -> Bar {
+    var offered = List[dock.Program]()
+    for pin in pins { (mut offered).push(dock.Program { unit: pin.unit, label: pin.label }) }
     Bar {
         outputs: List[Output](),
         on: 0,
@@ -132,6 +137,7 @@ fn blank(pins: List[launch_bar.Pin]) -> Bar {
         launch: launch_action.new(),
         ending: end_session.new(),
         sheet: end_panel.none(),
+        dock: dock_panel.new(offered, icons),
         next: no_picture(),
         buffers: Buffers {
             picture: no_picture(),
@@ -229,6 +235,7 @@ fn retire(mut c: far.Connection, mut bar: Bar) -> bool {
     if !discard_pool(mut c, mut bar) || !stop_clock(mut c, mut bar) then return false
     end_session.dismiss(mut bar.ending)
     if !end_panel.close(mut c, mut bar.sheet) then return false
+    if !dock_panel.close(mut c, mut bar.dock) then return false
     if bar.panel != 0 && !far.panel_end(mut c.client, far.PanelId { id: bar.panel }) then return false
     if bar.surface != 0 && !far.surface_end(mut c.client, far.SurfaceId { id: bar.surface }) then return false
     bar.on = 0
@@ -814,6 +821,7 @@ fn update(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     } else if e.kind == far.DESK_LOOK {
         let got = far.as_desk_look(e) else |_| return false
         bar.dark = got.scheme == far.SCHEME_DARK
+        dock_panel.theme_is(mut bar.dock, bar.dark)
     } else if e.kind == far.OUTPUT_INFO {
         let got = far.as_output_info(e) else |_| return false
         note_output(mut bar, got)
@@ -924,6 +932,67 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     end_panel.redraw(mut c, mut bar.sheet, end_session.revision(bar.ending))
 }
 
+// The dock stands on the output that the bar stands on.
+fn place_dock(mut c: far.Connection, mut bar: Bar) -> bool {
+    for i in 0..bar.outputs.len {
+        let out = copy bar.outputs[i]
+        if out.id == bar.on {
+            return dock_panel.sync(
+                mut c,
+                mut bar.dock,
+                out.id,
+                out.width,
+                out.height,
+                out.num,
+                out.den,
+            )
+        }
+    }
+    dock_panel.sync(mut c, mut bar.dock, 0, 0, 0, 1, 1)
+}
+
+// What a click on the dock asked for: a start goes the way of a button of the
+// bar, and a running program's window gets the focus.
+fn dock_click(mut c: far.Connection, mut bar: Bar, got: dock.Click) -> bool {
+    if got.raise != 0 as u64 { return focus_window(mut c, mut bar, got.raise) }
+    if got.start == "" { return true }
+    for i in 0..bar.pins.len {
+        let pin = copy bar.pins[i]
+        if pin.unit != got.start { continue }
+        launch_action.press(mut bar.launch, pin.unit)
+        let tag = next_tag(bar)
+        let unit = launch_action.release(mut bar.launch, pin.unit, pin.label, tag)
+        if unit == "" { return true }
+        bar.tag = tag
+        bar.windows_dirty = true
+        return launch_wire.request(mut c.client, unit, tag)
+    }
+    true
+}
+
+// Whatever concerns the dock. Its own surface and pool go no further.
+fn dock_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
+    var mine = false
+    if e.kind == far.SURFACE_CONFIGURE && dock_panel.surface(bar.dock) != 0 {
+        let got = far.as_surface_configure(e) else |_| return false
+        if got.object == dock_panel.surface(bar.dock) {
+            mine = true
+            if !dock_panel.configure(mut c, mut bar.dock, got) { return false }
+        }
+    } else if e.kind == far.POOL_READY && dock_panel.pool(bar.dock) != 0 {
+        let got = far.as_pool_ready(e) else |_| return false
+        if got.object == dock_panel.pool(bar.dock) {
+            mine = true
+            if !dock_panel.ready(mut c, mut bar.dock, got) { return false }
+        }
+    } else {
+        let click = dock_panel.event(mut bar.dock, e, time.monotonic_ns()) else |_| return false
+        if !dock_click(mut c, mut bar, click) { return false }
+    }
+    if !mine && !session_event(mut c, mut bar, e) { return false }
+    place_dock(mut c, mut bar) && dock_panel.redraw(mut c, mut bar.dock)
+}
+
 fn commit_updates(mut c: far.Connection, mut bar: Bar, mut r: bough_trace.Recorder) -> int {
     let drew = show_updates(mut c, mut bar)
     if drew < 0 then return 5
@@ -943,7 +1012,7 @@ fn earlier(a: int, b: int) -> int { if b >= 0 && (a < 0 || b < a) then b else a 
 fn next_deadline(bar: Bar) -> int {
     earlier(
         earlier(clock.deadline(bar.watch), launch_action.deadline(bar.launch)),
-        end_session.deadline(bar.ending),
+        earlier(end_session.deadline(bar.ending), dock_panel.deadline(bar.dock)),
     )
 }
 
@@ -967,7 +1036,7 @@ fn successful_start(bar: Bar, e: far.Event) -> bool {
     got.result == far.START_RESULT_STARTED && launch_action.accepts(bar.launch, got.tag)
 }
 
-fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) -> int {
+fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str, icons: str) -> int {
     if far.root_shell(c.client).id == 0 {
         print("canopy: the server did not grant the shell group")
         return 4
@@ -978,7 +1047,7 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
     } else {
         launch_catalogue.offered(launch_catalogue.load(directory), true)
     }
-    var bar = blank(pins)
+    var bar = blank(pins, icons)
     if control.id != 0 {
         if !far.control_watch(mut c.client, control, window_kinds()) then return 5
         bar.has_windows = true
@@ -990,6 +1059,8 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
                 closed => { return 0 },
             }
             expire_feedback(mut bar)
+            dock_panel.expire(mut bar.dock, time.monotonic_ns())
+            if !dock_panel.redraw(mut c, mut bar.dock) { return 5 }
             if e.kind == far.NOTHING {
                 let clock_due = clock.deadline(bar.watch)
                 if clock_due >= 0 && time.monotonic_ns() / 1000000 >= clock_due {
@@ -1021,7 +1092,7 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
             let started = successful_start(bar, e)
             let prior_tag = bar.tag
             let prior_pointer = bar.pointer
-            if e.kind == far.LINK_FAULT || !session_event(mut c, mut bar, e) {
+            if e.kind == far.LINK_FAULT || !dock_event(mut c, mut bar, e) {
                 print("canopy: could not place or draw the bar")
                 return 5
             }
@@ -1050,14 +1121,22 @@ fn listen(mut c: far.Connection, mut r: bough_trace.Recorder, directory: str) ->
 
 fn main() -> int {
     let args = env.args()
-    let directory = if args.len == 0 {
-        launch_catalogue.INSTALLED
-    } else {
-        if args.len != 2 || args[0] != "--catalogue" || !args[1].starts_with("/") {
-            print("usage: canopy [--catalogue DIRECTORY]")
+    var directory = launch_catalogue.INSTALLED
+    var icons = dock_panel.ICONS
+    var i: int = 0
+    while i < args.len {
+        if i + 1 >= args.len ||
+            !args[i + 1].starts_with("/") ||
+            args[i] != "--catalogue" && args[i] != "--icons" {
+            print("usage: canopy [--catalogue DIRECTORY] [--icons DIRECTORY]")
             return 2
         }
-        copy args[1]
+        if args[i] == "--catalogue" {
+            directory = copy args[i + 1]
+        } else {
+            icons = copy args[i + 1]
+        }
+        i += 2
     }
     var trace = bough_trace.open() else |_| {
         print("canopy: could not open the first-light trace")
@@ -1068,7 +1147,7 @@ fn main() -> int {
         let _ = bough_trace.close(take trace, false)
         return 3
     }
-    let status = listen(mut c, mut trace, directory)
+    let status = listen(mut c, mut trace, directory, icons)
     far.close(take c)
     if !bough_trace.close(take trace, status == 0) then return 6
     status

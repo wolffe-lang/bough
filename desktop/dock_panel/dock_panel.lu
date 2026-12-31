@@ -1,0 +1,332 @@
+//! The dock's panel: along the bottom, above the windows. It keeps what the
+//! server says of the windows, follows the pointer and says what a click
+//! asks for. It draws only when what it shows has changed.
+
+use dock
+use dock_paint
+use far
+
+/// Where an installed system has the toolkit's pictures.
+pub const ICONS: str = "/usr/share/timber/icons"
+
+/// The panel while it is up, and what it shows.
+pub struct State {
+    panel: int,
+    surface: int,
+    pool: int,
+    accept: u64,
+    output: int,
+    out_width: int,
+    out_height: int,
+    num: int,
+    den: int,
+    width: int,
+    height: int,
+    programs: List[dock.Program],
+    windows: List[dock.Window],
+    icons: str,
+    dark: bool,
+    pointer: int,
+    x: int,
+    y: int,
+    pressed: int,
+    hover: dock.Hover,
+    named: bool,
+    revision: int,
+    drawn: int,
+}
+
+/// No panel yet. `programs` are those the session offers.
+pub fn new(programs: List[dock.Program], icons: str) -> State {
+    State {
+        panel: 0,
+        surface: 0,
+        pool: 0,
+        accept: 0,
+        output: 0,
+        out_width: 0,
+        out_height: 0,
+        num: 1,
+        den: 1,
+        width: 0,
+        height: 0,
+        programs: copy programs,
+        windows: List[dock.Window](),
+        icons: icons,
+        dark: false,
+        pointer: 0,
+        x: 0,
+        y: 0,
+        pressed: -1,
+        hover: dock.Hover { item: -1, since: 0 },
+        named: false,
+        revision: 0,
+        drawn: -1,
+    }
+}
+
+/// The surface of the panel, or 0.
+pub fn surface(s: State) -> int { s.surface }
+
+/// The pool that a picture is awaited for, or 0.
+pub fn pool(s: State) -> int { s.pool }
+
+fn items(s: State) -> List[dock.Item] {
+    dock.items(s.programs, s.windows)
+}
+
+fn layout(s: State, count: int) -> dock.Layout {
+    // There is no tiled mode to ask about yet.
+    dock.layout(s.out_width, s.out_height, s.num, s.den, count, 0, false)
+}
+
+/// Take the panel away.
+pub fn close(mut c: far.Connection, mut s: State) -> bool {
+    var okay = true
+    if s.pool != 0 { okay = far.pool_end(mut c.client, far.PoolId { id: s.pool }) }
+    if s.panel != 0 { okay = far.panel_end(mut c.client, far.PanelId { id: s.panel }) && okay }
+    if s.surface != 0 {
+        okay = far.surface_end(mut c.client, far.SurfaceId { id: s.surface }) && okay
+    }
+    s.panel = 0
+    s.surface = 0
+    s.pool = 0
+    s.width = 0
+    s.output = 0
+    s.pointer = 0
+    s.pressed = -1
+    s.named = false
+    s.drawn = -1
+    okay
+}
+
+/// Have the panel on this output when there is something to show on it, and
+/// none otherwise. Nothing is sent while it is there already.
+pub fn sync(
+    mut c: far.Connection,
+    mut s: State,
+    output: int,
+    width: int,
+    height: int,
+    num: int,
+    den: int,
+) -> bool {
+    let count = items(s).len
+    let same = s.output == output &&
+        s.out_width == width &&
+        s.out_height == height &&
+        s.num == num &&
+        s.den == den
+    if s.panel != 0 && same && count > 0 { return true }
+    if s.panel != 0 && !close(mut c, mut s) { return false }
+    if output == 0 || count == 0 { return true }
+    s.output = output
+    s.out_width = width
+    s.out_height = height
+    s.num = num
+    s.den = den
+    let l = layout(s, count)
+    if l.panel.width == 0 { return true }
+    let surface = far.desk_make_surface(mut c.client, far.root_desk(c.client))
+    if surface.id == 0 { return false }
+    let panel = far.shell_make_panel(mut c.
+        client, far.root_shell(c.client), surface, far.OutputId { id: output })
+    if panel.id == 0 { return false }
+    let spot = far.Spot {
+        layer: far.LAYER_ABOVE,
+        edge: far.EDGE_BOTTOM,
+        align: far.ALIGN_CENTRE,
+        gap: height - l.panel.y - l.panel.height,
+        inset: 0,
+        width: l.panel.width,
+        height: l.panel.height,
+        keep: l.keep,
+    }
+    if !far.panel_place(mut c.client, panel, spot) { return false }
+    if !far.panel_keyboard(mut c.client, panel, far.KEYBOARD_USE_NEVER) { return false }
+    // Until there is a picture it takes no click.
+    if !far.surface_input(mut c.client, surface, false, []) { return false }
+    if !far.panel_open(mut c.client, panel) { return false }
+    s.panel = panel.id
+    s.surface = surface.id
+    s.drawn = -1
+    true
+}
+
+fn want(mut c: far.Connection, mut s: State) -> bool {
+    let p = far.desk_make_pool(mut c.client, far.root_desk(c.client), bytes_of(s))
+    if p.id == 0 { return false }
+    s.pool = p.id
+    true
+}
+
+fn bytes_of(s: State) -> int {
+    let bytes = s.width * s.height * 4
+    if bytes < 4096 then 4096 else bytes
+}
+
+/// The server's size for the panel.
+pub fn configure(mut c: far.Connection, mut s: State, got: far.SurfaceConfigure) -> bool {
+    if got.width < 1 || got.width > 16384 || got.height < 1 || got.height > 16384 { return false }
+    if s.pool != 0 {
+        if !far.pool_end(mut c.client, far.PoolId { id: s.pool }) { return false }
+        s.pool = 0
+    }
+    s.accept = got.serial
+    s.width = got.width
+    s.height = got.height
+    s.drawn = -1
+    want(mut c, mut s)
+}
+
+/// Ask for a new picture if the shown one is behind.
+pub fn redraw(mut c: far.Connection, mut s: State) -> bool {
+    if s.panel == 0 || s.width == 0 || s.pool != 0 || s.drawn == s.revision { return true }
+    want(mut c, mut s)
+}
+
+/// Draw into the pool that has arrived and show it.
+pub fn ready(mut c: far.Connection, mut s: State, got: far.PoolReady) -> bool {
+    let all = items(s)
+    let l = layout(s, all.len)
+    var file = far.open_memory(got.memory, bytes_of(s)) else |_| return false
+    let named = if s.named then s.hover.item else -1
+    // A panel of another size than the one asked for stays clear.
+    var okay = l.panel.width == s.width && l.panel.height == s.height
+    if okay {
+        let pixels = dock_paint.paint(l, all, named, s.dark, s.num, s.den, s.icons) else |_| {
+            far.close_memory(take file)
+            return false
+        }
+        let image = far.Image { offset: 0, stride: s.width * 4, width: s.width, height: s.height }
+        far.write_pixels(mut file, image, pixels, 0, 0, s.width, s.height) else |_| { okay = false }
+    }
+    far.close_memory(take file)
+    if !okay { return false }
+    let pool = far.PoolId { id: s.pool }
+    let surface = far.SurfaceId { id: s.surface }
+    if !far.pool_opened(mut c.client, pool) { return false }
+    let buffer = far.pool_make_buffer(
+        mut c.client,
+        pool,
+        0,
+        s.width,
+        s.height,
+        s.width * 4,
+        far.FORMAT_BGRA,
+    )
+    if buffer.id == 0 { return false }
+    if s.accept != 0 {
+        if !far.surface_accept(mut c.client, surface, s.accept) { return false }
+        s.accept = 0
+    }
+    if !far.surface_attach(mut c.client, surface, buffer) { return false }
+    if !far.surface_damage(
+        mut c.client,
+        surface,
+        [far.Rect { x: 0, y: 0, width: s.width, height: s.height }],
+    ) {
+        return false
+    }
+    let plate = far.Rect {
+        x: l.plate.x,
+        y: l.plate.y,
+        width: l.plate.width,
+        height: l.plate.height,
+    }
+    if !far.surface_input(mut c.client, surface, false, [plate]) { return false }
+    if !far.surface_commit(mut c.client, surface) { return false }
+    if !far.buffer_end(mut c.client, buffer) || !far.pool_end(mut c.client, pool) { return false }
+    s.pool = 0
+    s.drawn = s.revision
+    true
+}
+
+/// The look changed.
+pub fn theme_is(mut s: State, dark: bool) {
+    if s.dark == dark { return }
+    s.dark = dark
+    s.revision += 1
+}
+
+fn point(mut s: State, item: int, now: int) {
+    let next = dock.hover(s.hover, item, now)
+    if next.item != s.hover.item && s.named {
+        s.named = false
+        s.revision += 1
+    }
+    s.hover.item = next.item
+    s.hover.since = next.since
+}
+
+fn pointed(s: State) -> int {
+    dock.hit(layout(s, items(s).len), s.x, s.y)
+}
+
+/// What an event of the windows or of the pointer changes. A click that it
+/// completes is answered, any other event answers none. `now` is the
+/// monotonic clock in nanoseconds.
+pub fn event(mut s: State, e: far.Event, now: int) -> dock.Click ! {bad_event} {
+    let none = dock.Click { start: "", raise: 0 as u64 }
+    if e.kind == far.CONTROL_WINDOW {
+        let got = far.as_control_window(e) else |_| return bad_event
+        dock.seen(mut s.windows, got.facts.window, got.facts.unit)
+        s.revision += 1
+    } else if e.kind == far.CONTROL_WINDOW_CLOSED {
+        let got = far.as_control_window_closed(e) else |_| return bad_event
+        dock.closed(mut s.windows, got.window)
+        s.revision += 1
+    } else if e.kind == far.CONTROL_FOCUSED {
+        let got = far.as_control_focused(e) else |_| return bad_event
+        dock.focused(mut s.windows, got.window)
+        s.revision += 1
+    } else if e.kind == far.POINTER_ENTER {
+        let got = far.as_pointer_enter(e) else |_| return bad_event
+        if s.surface != 0 && got.surface.id == s.surface {
+            s.pointer = e.object
+            s.x = got.x
+            s.y = got.y
+            point(mut s, pointed(s), now)
+        } else {
+            s.pointer = 0
+            point(mut s, -1, now)
+        }
+    } else if s.pointer != 0 && e.object == s.pointer {
+        if e.kind == far.POINTER_LEAVE || e.kind == far.POINTER_GONE {
+            s.pointer = 0
+            s.pressed = -1
+            point(mut s, -1, now)
+        } else if e.kind == far.POINTER_MOTION {
+            let got = far.as_pointer_motion(e) else |_| return bad_event
+            s.x = got.x
+            s.y = got.y
+            point(mut s, pointed(s), now)
+        } else if e.kind == far.POINTER_BUTTON {
+            let got = far.as_pointer_button(e) else |_| return bad_event
+            if got.button != 0 { return none }
+            if got.down {
+                s.pressed = pointed(s)
+            } else {
+                let out = dock.click(items(s), s.pressed, pointed(s))
+                s.pressed = -1
+                return out
+            }
+        }
+    }
+    none
+}
+
+/// When the name is due, in milliseconds of the monotonic clock, or -1.
+pub fn deadline(s: State) -> int {
+    let due = dock.name_due(s.hover)
+    if s.named || due < 0 then return -1
+    (due + 999999) / 1000000
+}
+
+/// The name is shown once its time has come.
+pub fn expire(mut s: State, now: int) {
+    let due = dock.name_due(s.hover)
+    if s.named || due < 0 || now < due { return }
+    s.named = true
+    s.revision += 1
+}

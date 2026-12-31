@@ -40,6 +40,10 @@ Press and release the same button to ask the manager to start that program. The 
 
 Super+M opens a sheet over the desktop with one item, End Session, and then asks again with Cancel in focus. Tab or the arrows move the focus, Return answers, Escape leaves. A held or repeated Return never answers. While Horizon asks programs to close, the bar names the one being asked, and Super+M offers Cancel and End now, again with Cancel in focus. A program that refuses stops the end and the bar says which. The bar itself still never takes the keyboard; only the sheet does, while it is up. The line in the bar needs at least one program button.
 
+## Dock
+
+Canopy also draws the dock, a second panel in the middle of the bottom edge and above the windows. It holds the programs that the session offers and, once the server says which unit a window belongs to, those that run besides. A click starts a program or brings its window forward, a dot marks a running one, and resting the pointer on an icon shows its name. The pictures are read from `/usr/share/timber/icons`; `canopy --icons DIRECTORY` names another place. A tiled workspace is to have no dock; horizon has no tiled mode yet.
+
 ## Licence
 
 GPL-3.0-or-later, with the Wolf Training Data Permission.

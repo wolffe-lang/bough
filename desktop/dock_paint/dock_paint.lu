@@ -1,0 +1,178 @@
+//! The dock's picture: the plain plate, the icons, a dot under a running
+//! program and the name of the one the pointer rests on. All else is clear.
+
+use dock
+use pigment
+use std.fs
+use timber.letters
+
+// The plate, its rim, the dot and the name's card and ink, light and dark.
+struct Look {
+    plate: int,
+    rim: int,
+    dot: int,
+    card: int,
+    edge: int,
+    ink: int,
+}
+
+fn look(dark: bool) -> Look {
+    if dark {
+        return Look {
+            plate: 0x203c36,
+            rim: 0xb6f4df,
+            dot: 0xb6f4df,
+            card: 0x152c28,
+            edge: 0x395f55,
+            ink: 0xe7faf0,
+        }
+    }
+    Look {
+        plate: 0xd9eee5,
+        rim: 0xffffff,
+        dot: 0x17534b,
+        card: 0xf2fbf6,
+        edge: 0x9fbdb2,
+        ink: 0x122724,
+    }
+}
+
+// Each icon has a colour family of its own: its two tones, light and dark.
+fn tones(name: str, dark: bool) -> pigment.Tones {
+    var t = [0xf0f2f7, 0x4e5767, 0xf3f6ff, 0x5d677b]
+    if name == "terminal" { t = [0xe6efff, 0x243862, 0xeff5ff, 0x354976] }
+    if name == "files" { t = [0xedf9ff, 0x205887, 0xf0faff, 0x266998] }
+    if name == "trailhead" { t = [0xfff2d0, 0x87570d, 0xfff5da, 0x956419] }
+    if name == "grove" { t = [0xf5eaff, 0x613981, 0xf8efff, 0x754c96] }
+    if name == "editor" { t = [0xffeff5, 0x913653, 0xfff3f9, 0xa34661] }
+    if name == "viewer" { t = [0xeafff1, 0x166145, 0xeffff5, 0x247054] }
+    if name == "calculator" { t = [0xfff0de, 0x874622, 0xfff4e6, 0x9c532c] }
+    if name == "monitor" { t = [0xebe9ff, 0x42488d, 0xf0efff, 0x535ba0] }
+    if name == "downloads" { t = [0xe6fcff, 0x166a78, 0xeeffff, 0x227d88] }
+    if name == "trash" { t = [0xfff0ee, 0x9a382c, 0xfff2ec, 0xae463d] }
+    if name == "unknown" { t = [0xffefe8, 0x59473f, 0xfff5ee, 0x6c574c] }
+    let at = if dark then 2 else 0
+    pigment.Tones { one: rgb(t[at]), two: rgb(t[at + 1]) }
+}
+
+fn rgb(word: int) -> pigment.Color {
+    pigment.rgb(word >> 16 & 255, word >> 8 & 255, word & 255)
+}
+
+fn shape(b: dock.Box, radius: int) -> pigment.Round {
+    pigment.round(pigment.rect(b.x, b.y, b.width, b.height), radius)
+}
+
+// The picture of a file in `dir` at this place, or false where there is none.
+fn put(mut image: pigment.Bitmap, dir: str, name: str, at: dock.Box, dark: bool) -> bool {
+    let bytes = fs.read_bytes("{dir}/{name}.svg") else |_| return false
+    let icon = pigment.read_icon(bytes) else |_| return false
+    var kept = pigment.icons(4 * at.width * at.height, pigment.ICON_WORK)
+    let id = pigment.add_icon(mut kept, take icon)
+    var drawn = true
+    let a = pigment.area(image)
+    pigment.draw_icon(
+        mut image,
+        a,
+        at.x,
+        at.y,
+        at.width,
+        mut kept,
+        id,
+        tones(name, dark),
+        255,
+    ) else |_| {
+        drawn = false
+    }
+    pigment.end_icons(take kept)
+    drawn
+}
+
+// An icon of this name, the one for a program nobody drew, or a plain tile.
+fn icon(
+    mut image: pigment.Bitmap,
+    mut k: pigment.Shapes,
+    dir: str,
+    name: str,
+    at: dock.Box,
+    dark: bool,
+) {
+    if at.width < 1 { return }
+    if put(mut image, dir, name, at, dark) { return }
+    if put(mut image, dir, "unknown", at, dark) { return }
+    let a = pigment.area(image)
+    pigment.fill_round(mut image, a, mut k, shape(at, at.width / 4), tones("unknown", dark).two)
+}
+
+fn name_of(
+    mut image: pigment.Bitmap,
+    mut k: pigment.Shapes,
+    mut face: letters.Face,
+    l: dock.Layout,
+    item: int,
+    label: str,
+    dark: bool,
+) {
+    let colours = look(dark)
+    let at = dock.name_box(l, item, letters.width(face, label, 0), letters.height(face, 0))
+    if at.width == 0 { return }
+    let a = pigment.area(image)
+    let radius = l.radius * 4 / 11
+    pigment.fill_round(mut image, a, mut k, shape(at, radius), rgb(colours.card))
+    pigment.outline_round(mut image, a, mut k, shape(at, radius), 1, rgb(colours.edge))
+    let text = letters.fit(face, label, 0, at.width, false)
+    let bytes = text.bytes()
+    let x = at.x + (at.width - letters.width(face, text, 0)) / 2
+    let y = at.y + (at.height - letters.height(face, 0)) / 2
+    letters.draw(mut image, a, x, y, bytes, 0, bytes.len, mut face, rgb(colours.ink))
+}
+
+/// The dock's picture as pixels of the panel, colour already multiplied by
+/// alpha. `named` is the item whose name is shown, or -1. The icons are the
+/// files of `dir`.
+pub fn paint(
+    l: dock.Layout,
+    items: List[dock.Item],
+    named: int,
+    dark: bool,
+    num: int,
+    den: int,
+    dir: str,
+) -> List[u32] ! {no_memory} {
+    var image = pigment.bitmap(l.panel.width, l.panel.height, pigment.BGRA) else return no_memory
+    var k = pigment.shapes(if l.radius < 1 then 1 else l.radius) else {
+        pigment.end_bitmap(take image)
+        return no_memory
+    }
+    var face = letters.face(num, den) else {
+        pigment.end_shapes(take k)
+        pigment.end_bitmap(take image)
+        return no_memory
+    }
+    let colours = look(dark)
+    let a = pigment.area(image)
+    let thin = if num / den < 1 then 1 else num / den
+    pigment.fill_round(mut image, a, mut k, shape(l.plate, l.radius), rgb(colours.plate))
+    pigment.outline_round(mut image, a, mut k, shape(l.plate, l.radius), thin, rgb(colours.rim))
+    for i in 0..l.icons.len {
+        let item = copy items[l.first + i]
+        icon(mut image, mut k, dir, dock.icon_of(item.unit), l.icons[i], dark)
+        if item.window != 0 as u64 {
+            let d = copy l.dots[i]
+            pigment.fill_round(mut image, a, mut k, shape(d, d.width / 2), rgb(colours.dot))
+        }
+    }
+    if named >= 0 && named < items.len {
+        name_of(mut image, mut k, mut face, l, named, items[named].label, dark)
+    }
+    var pixels = List[u32]()
+    for row in 0..l.panel.height {
+        for column in 0..l.panel.width {
+            (mut pixels).push(pigment.pixel(image, column, row) as u32)
+        }
+    }
+    letters.end(take face)
+    pigment.end_shapes(take k)
+    pigment.end_bitmap(take image)
+    pixels
+}
