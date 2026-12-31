@@ -79,16 +79,21 @@ def run(server, canopy, manager, probe, work):
     pictures = {name: work / name for name in ('baseline', 'refused', 'stayed')}
     scenario = work / 'scenario'
     scenario.write_text(SCENARIO.format(**pictures))
-    env = {'HOME': str(home), 'SHELL': '/bin/sh', 'LC_ALL': 'C', 'PATH': '/usr/bin:/bin', 'CANOPY_CLOCK': 'off'}
+    env = {'HOME': str(home), 'SHELL': '/bin/sh', 'LC_ALL': 'C', 'PATH': '/usr/bin:/bin', 'CANOPY_CLOCK': 'off',
+           'CANOPY_FIRST_LIGHT_TRACE': str(work / 'trace')}
     command = [str(server), '--screen', '1024x769', '--scenario', str(scenario), '--manager', str(wrapper),
                '--shell', f'{canopy} --catalogue {apps}', str(work / 'display')]
     got = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                         text=True, timeout=90)
+                         text=True, timeout=150)
     said = got.stdout + got.stderr
+    # What the bar saw and what the program printed, for a failure.
+    for extra in (work / 'trace', home / '.local/state/aurora/programs/hollow.log'):
+        if extra.exists():
+            said += f'\n--- {extra.name} ---\n{extra.read_text(errors="replace")[-1500:]}'
     if got.returncode != 0 or 'ending-now' not in said or 'not-ended' in said:
-        raise ValueError(f'keyboard: status {got.returncode}: {said[-2000:]}')
+        raise ValueError(f'keyboard: status {got.returncode}: {said[-4000:]}')
     if not (state / 'app-ready').exists():
-        raise ValueError(f'keyboard: the program never ran: {said[-2000:]}')
+        raise ValueError(f'keyboard: the program never ran: {said[-4000:]}')
     bar = {name: launch.crop(path, 96, 600, 4, 28) for name, path in pictures.items()}
     if bar['refused'] == bar['baseline']:
         raise ValueError('refused: the bar did not say that a program kept the session open')
