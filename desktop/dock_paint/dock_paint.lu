@@ -4,36 +4,38 @@
 use dock
 use pigment
 use std.fs
+use theme
 use timber.letters
 
-// The plate, its rim, the dot and the name's card and ink, light and dark.
+// The theme's own tones: the plate is a raised surface like a sheet, with a
+// hairline of the theme's line round it and the windows' shadow under it. The
+// dot is quiet, the bar of the focus is the accent.
 struct Look {
     plate: int,
-    rim: int,
+    line: int,
     dot: int,
-    card: int,
-    edge: int,
+    focus: int,
     ink: int,
+    shade: int,
 }
 
+// How soft the shadow is at 1/1, the most the painter can do, and how far it
+// falls, in points; its strength on light and on dark: the windows' numbers.
+const SOFT: int = 8
+
+const SOFTEST: int = 16
+
+const DOWN: int = 6
+
 fn look(dark: bool) -> Look {
-    if dark {
-        return Look {
-            plate: 0x203c36,
-            rim: 0xb6f4df,
-            dot: 0xb6f4df,
-            card: 0x152c28,
-            edge: 0x395f55,
-            ink: 0xe7faf0,
-        }
-    }
+    let t = theme.usual()
     Look {
-        plate: 0xd9eee5,
-        rim: 0xffffff,
-        dot: 0x17534b,
-        card: 0xf2fbf6,
-        edge: 0x9fbdb2,
-        ink: 0x122724,
+        plate: theme.colour(t, dark, theme.SHEET) & 0xFFFFFF,
+        line: theme.colour(t, dark, theme.LINE) & 0xFFFFFF,
+        dot: theme.colour(t, dark, theme.QUIET) & 0xFFFFFF,
+        focus: theme.colour(t, dark, theme.ACCENT) & 0xFFFFFF,
+        ink: theme.colour(t, dark, theme.TEXT) & 0xFFFFFF,
+        shade: if dark then 0x70 else 0x38,
     }
 }
 
@@ -118,8 +120,8 @@ fn name_of(
     if at.width == 0 { return }
     let a = pigment.area(image)
     let radius = l.radius * 4 / 11
-    pigment.fill_round(mut image, a, mut k, shape(at, radius), rgb(colours.card))
-    pigment.outline_round(mut image, a, mut k, shape(at, radius), 1, rgb(colours.edge))
+    pigment.fill_round(mut image, a, mut k, shape(at, radius), rgb(colours.plate))
+    pigment.outline_round(mut image, a, mut k, shape(at, radius), 1, rgb(colours.line))
     let text = letters.fit(face, label, 0, at.width, false)
     let bytes = text.bytes()
     let x = at.x + (at.width - letters.width(face, text, 0)) / 2
@@ -152,12 +154,32 @@ pub fn paint(
     let colours = look(dark)
     let a = pigment.area(image)
     let thin = if num / den < 1 then 1 else num / den
-    pigment.fill_round(mut image, a, mut k, shape(l.plate, l.radius), rgb(colours.plate))
-    pigment.outline_round(mut image, a, mut k, shape(l.plate, l.radius), thin, rgb(colours.rim))
+    let soft = SOFT * num / den
+    let under = shape(l.plate, l.radius)
+    let below = dock.Box {
+        x: l.plate.x,
+        y: l.plate.y + DOWN * num / den,
+        width: l.plate.width,
+        height: l.plate.height,
+    }
+    pigment.shade(
+        mut image,
+        a,
+        mut k,
+        shape(below, l.radius),
+        if soft > SOFTEST then SOFTEST else soft,
+        under,
+        pigment.rgba(0, 0, 0, colours.shade),
+    )
+    pigment.fill_round(mut image, a, mut k, under, rgb(colours.plate))
+    pigment.outline_round(mut image, a, mut k, under, thin, rgb(colours.line))
     for i in 0..l.icons.len {
         let item = copy items[l.first + i]
         icon(mut image, mut k, dir, item.icon, l.icons[i], dark)
-        if item.window != 0 as u64 {
+        if item.focused {
+            let d = copy l.bars[i]
+            pigment.fill_round(mut image, a, mut k, shape(d, d.height / 2), rgb(colours.focus))
+        } else if item.window != 0 as u64 {
             let d = copy l.dots[i]
             pigment.fill_round(mut image, a, mut k, shape(d, d.width / 2), rgb(colours.dot))
         }

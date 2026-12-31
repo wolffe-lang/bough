@@ -24,6 +24,8 @@ pub struct State {
     height: int,
     programs: List[dock.Program],
     windows: List[dock.Window],
+    /// The window with the focus, or 0.
+    focus: u64,
     icons: str,
     dark: bool,
     pointer: int,
@@ -52,6 +54,7 @@ pub fn new(programs: List[dock.Program], icons: str) -> State {
         height: 0,
         programs: copy programs,
         windows: List[dock.Window](),
+        focus: 0 as u64,
         icons: icons,
         dark: false,
         pointer: 0,
@@ -72,7 +75,7 @@ pub fn surface(s: State) -> int { s.surface }
 pub fn pool(s: State) -> int { s.pool }
 
 fn items(s: State) -> List[dock.Item] {
-    dock.items(s.programs, s.windows)
+    dock.items(s.programs, s.windows, s.focus)
 }
 
 fn layout(s: State, count: int) -> dock.Layout {
@@ -275,10 +278,12 @@ pub fn event(mut s: State, e: far.Event, now: int) -> dock.Click ! {bad_event} {
     } else if e.kind == far.CONTROL_WINDOW_CLOSED {
         let got = far.as_control_window_closed(e) else |_| return bad_event
         dock.closed(mut s.windows, got.window)
+        if s.focus == got.window { s.focus = 0 as u64 }
         s.revision += 1
     } else if e.kind == far.CONTROL_FOCUSED {
         let got = far.as_control_focused(e) else |_| return bad_event
         dock.focused(mut s.windows, got.window)
+        s.focus = got.window
         s.revision += 1
     } else if e.kind == far.POINTER_ENTER {
         let got = far.as_pointer_enter(e) else |_| return bad_event

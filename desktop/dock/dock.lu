@@ -6,38 +6,47 @@ use std.list
 // The plate and what stands on it, in points: the panel's size and the place
 // of the plate in it, the gap under the panel, the plate's corners, and each
 // icon with the room between two.
-const WIDE: int = 656
+// In points. An icon's box has 4 clear round the picture, so the boxes stand
+// BETWEEN apart for 12 to be seen, and SIDE from the plate's edge for 7.
+const ICON: int = 48
 
-const HIGH: int = 116
+const BETWEEN: int = 4
 
-// Clear room above the plate, where a name stands.
+const SIDE: int = 3
+
+const DEEP: int = 60
+
+const SMALLEST: int = 32
+
+const ROUND: int = 18
+
+const DOT: int = 4
+
+const BAR: int = 14
+
+// From the plate's top to the mark under an icon, which ends 7 above its foot.
+const MARK: int = 49
+
+// Clear room in the panel: above the plate for a name, beside it and below it
+// for its shadow; and the least width of the panel, for a name.
 const NAMES: int = 36
+
+const BESIDE: int = 24
+
+const BELOW: int = 12
+
+const NARROW: int = 220
+
+// The plate stands this close to an output's sides at the least.
+const EDGE: int = 8
+
+// What no window gets: the plate, the room below it and 8 above it.
+const KEEP: int = 80
 
 // A name has this much round it, and its foot is this far over the plate.
 const ROUND_NAME: int = 8
 
 const OVER: int = 4
-
-const INSET: int = 8
-
-const DEEP: int = 72
-
-const UNDER: int = 4
-
-// What no window gets: the gap, the plate and as much over it as under it.
-const KEEP: int = 92
-
-const ROUND: int = 22
-
-const SIDE: int = 16
-
-const PITCH: int = 60
-
-const SMALLEST: int = 44
-
-const GAP: int = 12
-
-const DOT: int = 4
 
 /// A program that the session offers to start.
 pub struct Program {
@@ -115,7 +124,7 @@ pub fn items(programs: List[Program], windows: List[Window], focus: u64) -> List
             unit: p.unit,
             label: p.label,
             icon: if p.icon != "" then p.icon else icon_of(p.unit),
-            focused: false,
+            focused: has_focus(windows, p.unit, focus),
             window: used_last(windows, p.unit),
         })
     }
@@ -123,9 +132,9 @@ pub fn items(programs: List[Program], windows: List[Window], focus: u64) -> List
         if w.unit == "" || holds(out, w.unit) { continue }
         (mut out).push(Item {
             unit: w.unit,
-            label: named(w.unit),
+            label: proper(named(w.unit)),
             icon: icon_of(w.unit),
-            focused: false,
+            focused: has_focus(windows, w.unit, focus),
             window: w.id,
         })
     }
@@ -136,33 +145,35 @@ pub fn items(programs: List[Program], windows: List[Window], focus: u64) -> List
 /// `count` items shown from `first` on. In a tiled workspace there is none.
 pub fn layout(w: int, h: int, num: int, den: int, count: int, first: int, tiled: bool) -> Layout {
     if num < 1 || den < 1 || tiled || count < 1 then return nothing()
-    // In points first; a screen may be narrower than the whole panel.
+    // In points first. The plate is as wide as its icons need, and where the
+    // output is not, they shrink and then scroll.
     let across = w * den / num
-    let panel_w = if across < WIDE then across else WIDE
-    let plate_w = panel_w - 2 * INSET
-    let free = plate_w - 2 * SIDE
-    if free < SMALLEST then return nothing()
-    var pitch = free / count
-    if pitch > PITCH { pitch = PITCH }
+    let most = across - 2 * EDGE
+    let rest = 2 * SIDE - BETWEEN
+    var pitch = ICON + BETWEEN
     var shown = count
-    if pitch < SMALLEST {
-        pitch = SMALLEST
-        shown = free / pitch
+    if count * pitch + rest > most {
+        pitch = (most - rest) / count
+        if pitch < SMALLEST + BETWEEN {
+            pitch = SMALLEST + BETWEEN
+            shown = (most - rest) / pitch
+        }
     }
+    if shown < 1 then return nothing()
     var begin = first
     if begin > count - shown { begin = count - shown }
     if begin < 0 { begin = 0 }
-    let icon = pitch - GAP
+    let icon = pitch - BETWEEN
+    let plate_w = shown * pitch + rest
+    var panel_w = plate_w + 2 * BESIDE
+    if panel_w < NARROW { panel_w = NARROW }
+    if panel_w > across { panel_w = across }
+    let plate_x = (panel_w - plate_w) / 2
     let wide = px(panel_w, num, den)
-    let high = px(HIGH, num, den)
+    let high = px(NAMES + DEEP + BELOW, num, den)
     var out = Layout {
-        panel: Box {
-            x: (w - wide) / 2,
-            y: h - high - px(UNDER, num, den),
-            width: wide,
-            height: high,
-        },
-        plate: scaled(INSET, NAMES, plate_w, DEEP, num, den),
+        panel: Box { x: (w - wide) / 2, y: h - high, width: wide, height: high },
+        plate: scaled(plate_x, NAMES, plate_w, DEEP, num, den),
         radius: px(ROUND, num, den),
         first: begin,
         buttons: List[Box](),
@@ -171,12 +182,13 @@ pub fn layout(w: int, h: int, num: int, den: int, count: int, first: int, tiled:
         bars: List[Box](),
         keep: px(KEEP, num, den),
     }
-    let left = INSET + (plate_w - (shown * pitch - GAP)) / 2
     for i in 0..shown {
-        let x = left + i * pitch
-        (mut out.buttons).push(scaled(x - GAP / 2, NAMES, pitch, DEEP, num, den))
-        (mut out.icons).push(scaled(x, NAMES + 8 + (48 - icon) / 2, icon, icon, num, den))
-        (mut out.dots).push(scaled(x + icon / 2 - DOT / 2, NAMES + 60, DOT, DOT, num, den))
+        let x = plate_x + SIDE + i * pitch
+        let middle = x + icon / 2
+        (mut out.buttons).push(scaled(x - BETWEEN / 2, NAMES, pitch, DEEP, num, den))
+        (mut out.icons).push(scaled(x, NAMES + SIDE + (ICON - icon) / 2, icon, icon, num, den))
+        (mut out.dots).push(scaled(middle - DOT / 2, NAMES + MARK, DOT, DOT, num, den))
+        (mut out.bars).push(scaled(middle - BAR / 2, NAMES + MARK, BAR, DOT, num, den))
     }
     out
 }
@@ -333,4 +345,22 @@ pub fn icon_of(unit: str) -> str {
     if name == "hollow" then return "terminal"
     if name == "glade" then return "files"
     name
+}
+
+// Whether the window with the focus is one of this unit's.
+fn has_focus(windows: List[Window], unit: str, focus: u64) -> bool {
+    if focus == 0 as u64 then return false
+    for w in windows {
+        if w.id == focus then return w.unit == unit
+    }
+    false
+}
+
+// A name as it is written: with a capital first.
+fn proper(name: str) -> str {
+    if name.len == 0 then return name
+    let first = name.bytes()[0] as int
+    if first < 97 || first > 122 then return name
+    let at = first - 97
+    "{"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[at..at + 1]}{name[1..name.len]}"
 }
