@@ -123,7 +123,7 @@ fn text(
     ink: pigment.Color,
 ) {
     let bytes = letters.fit(face, label, 0, limit, false).bytes()
-    letters.draw(mut image, pigment.area(image), x, y, bytes, 0, bytes.len, mut face, ink)
+    letters.draw(mut image, pigment.area(image), x, y, bytes, 0, bytes.len, 0, mut face, ink)
 }
 
 // Hand drawn on a 14×12 point grid: a terminal bezel with a prompt and a tabbed folder.

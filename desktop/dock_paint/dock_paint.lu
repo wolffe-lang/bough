@@ -126,7 +126,7 @@ fn name_of(
     let bytes = text.bytes()
     let x = at.x + (at.width - letters.width(face, text, 0)) / 2
     let y = at.y + (at.height - letters.height(face, 0)) / 2
-    letters.draw(mut image, a, x, y, bytes, 0, bytes.len, mut face, rgb(colours.ink))
+    letters.draw(mut image, a, x, y, bytes, 0, bytes.len, 0, mut face, rgb(colours.ink))
 }
 
 /// The dock's picture as pixels of the panel, colour already multiplied by

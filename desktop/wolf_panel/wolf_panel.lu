@@ -231,7 +231,7 @@ fn paint(p: Panel, dark: bool) -> List[u32] ! {no_memory} {
         let inset = px(8, p.num, p.den)
         let text = letters.fit(face, wolf_menu.label(at), 0, r.width - 2 * inset, false).bytes()
         let y = r.y + (r.height - high) / 2
-        letters.draw(mut image, a, r.x + inset, y, text, 0, text.len, mut face, ink)
+        letters.draw(mut image, a, r.x + inset, y, text, 0, text.len, 0, mut face, ink)
     }
     var pixels = List[u32]()
     for row in 0..p.height {

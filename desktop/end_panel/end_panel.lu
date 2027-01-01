@@ -184,7 +184,7 @@ fn middle(
     let text = letters.fit(face, label, 0, room, false)
     let bytes = text.bytes()
     let left = x + (room - letters.width(face, text, 0)) / 2
-    letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
+    letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, 0, mut face, ink)
 }
 
 fn paint(s: Sheet, v: end_session.View, lines: List[str], dark: bool) -> List[u32] ! {no_memory} {
