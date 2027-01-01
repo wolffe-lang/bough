@@ -262,3 +262,76 @@ fn test_an_end_under_way_is_not_asked_again() {
     assert(end_session.about(mut s) && tap(mut s, RETURN) == end_session.NONE)
     assert(end_session.turn(s) == 7 && end_session.view(s).message != "")
 }
+
+// Every window has agreed: the server is closing them, and nothing takes that back.
+fn test_after_the_commit_the_first_answer_waits_and_cancels_nothing() {
+    var s = ending("Glade")
+    end_session.committed(mut s, 7)
+    assert(end_session.view(s).message == "Closing. Waiting for Glade. Super+M")
+    assert(end_session.summon(mut s))
+    let v = end_session.view(s)
+    assert(v.open == end_session.ASKING && v.title == "Waiting for Glade")
+    assert(v.first == "Wait" && v.second == "End now" && v.focus == 0)
+    assert(tap(mut s, RETURN) == end_session.NONE)
+    assert(end_session.view(s).open == end_session.CLOSED)
+    assert(end_session.view(s).message == "Closing. Waiting for Glade. Super+M")
+}
+
+fn test_end_now_still_ends_after_the_commit() {
+    var s = ending("Glade")
+    end_session.committed(mut s, 7)
+    assert(end_session.summon(mut s))
+    assert(tap(mut s, TAB) == end_session.NONE)
+    assert(tap(mut s, RETURN) == end_session.END_NOW)
+    assert(end_session.turn(s) == 7)
+}
+
+// The button that went down on Cancel is not an answer to what replaces it.
+fn test_a_commit_under_an_open_sheet_takes_cancel_away_and_the_press_with_it() {
+    var s = ending("Glade")
+    assert(end_session.summon(mut s))
+    let _ = tap(mut s, TAB)
+    end_session.press(mut s, 1)
+    let before = end_session.revision(s)
+    end_session.committed(mut s, 7)
+    let v = end_session.view(s)
+    assert(v.open == end_session.ASKING && v.first == "Wait" && v.focus == 0)
+    assert(end_session.revision(s) != before)
+    assert(end_session.release(mut s, 1) == end_session.NONE)
+}
+
+// Everything may agree at once, and then no program was ever named as waited for.
+fn test_a_commit_before_any_waiting_still_offers_end_now() {
+    var s = end_session.new()
+    let _ = end_session.summon(mut s)
+    let _ = tap(mut s, RETURN)
+    let _ = tap(mut s, TAB)
+    let _ = tap(mut s, RETURN)
+    end_session.sent(mut s, 9)
+    end_session.ran(mut s, 9, far.OUTCOME_DONE, 0, 100)
+    end_session.committed(mut s, 7)
+    assert(end_session.turn(s) == 7)
+    assert(end_session.view(s).message == "Closing. Waiting for programs. Super+M")
+    assert(end_session.summon(mut s))
+    assert(end_session.view(s).first == "Wait")
+}
+
+fn test_a_commit_of_no_attempt_changes_nothing_and_the_next_attempt_can_cancel() {
+    var s = end_session.new()
+    let before = end_session.revision(s)
+    end_session.committed(mut s, 7)
+    assert(end_session.revision(s) == before && end_session.is_idle(s))
+    var t = ending("Glade")
+    end_session.committed(mut t, 7)
+    // A refused second request ends the attempt in the bar, and what it knew of the commit with it.
+    end_session.cancelled(mut t, 7, "Glade", 200)
+    let _ = end_session.summon(mut t)
+    let _ = tap(mut t, RETURN)
+    let _ = tap(mut t, TAB)
+    let _ = tap(mut t, RETURN)
+    end_session.sent(mut t, 10)
+    end_session.ran(mut t, 10, far.OUTCOME_DONE, 0, 300)
+    end_session.waiting(mut t, 8, "Glade", 1)
+    assert(end_session.summon(mut t))
+    assert(end_session.view(t).first == "Cancel")
+}

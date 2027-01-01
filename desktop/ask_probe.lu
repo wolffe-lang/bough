@@ -1,0 +1,59 @@
+//! member: false
+
+// A program for the session-end rows that can be asked before it is closed. It says that it would close, after a moment
+// in which the bar can be seen waiting, and then keeps its window, as a program that is slow to close does.
+use far
+use std.env
+use std.fs
+use std.time
+
+fn mark(dir: str, file: str) -> bool {
+    fs.write_text(fs.join(dir, file), "yes") else |_| return false
+    true
+}
+
+fn show(mut k: far.Connection) -> far.WindowId ! {broken} {
+    let root = far.root_desk(k.client)
+    let surface = far.desk_make_surface(mut k.client, root)
+    let window = far.desk_make_window(mut k.client, root, surface)
+    let pool = far.desk_make_pool(mut k.client, root, 65536)
+    if !far.window_open(mut k.client, window) then return broken
+    var serial: u64 = 0
+    var ready = false
+    while serial == 0 || !ready {
+        let e = far.next_event(mut k) else |_| return broken
+        if e.kind == far.SURFACE_CONFIGURE {
+            let c = far.as_surface_configure(e) else |_| return broken
+            serial = c.serial
+        }
+        if e.kind == far.POOL_READY { ready = true }
+    }
+    if !far.pool_opened(mut k.client, pool) then return broken
+    let buffer = far.pool_make_buffer(mut k.client, pool, 0, 100, 80, 400, 0)
+    if !far.surface_accept(mut k.client, surface, serial) || !far.surface_attach(mut k.client, surface, buffer) || !far.surface_want_frame(mut k.client, surface) || !far.surface_commit(mut k.client, surface) then return broken
+    loop {
+        let e = far.next_event(mut k) else |_| return broken
+        if e.kind == far.SURFACE_FRAME then return window
+    }
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len != 1 then return 1
+    let dir = args[0]
+    var k = far.connect("Close probe", ["core", "session_close", "session_ask"]) else |_| return 2
+    let root = far.root_asking(k.client)
+    let window = show(mut k) else |_| return 3
+    if root.id == 0 || !mark(dir, "app-ready") then return 4
+    loop {
+        let e = far.next_event(mut k) else |_| return 0
+        if e.kind == far.LINK_GOODBYE then return 0
+        if e.kind == far.ASKING_ASKED {
+            let asked = far.as_asking_asked(e) else |_| return 5
+            // Less than the silence that would count as agreeing.
+            time.sleep(time.millis(1800))
+            if !far.asking_ready(mut k.client, root, asked.turn, window) then return 6
+        }
+        if e.kind == far.CLOSING_CLOSE_WANTED && !mark(dir, "told") { return 7 }
+    }
+}

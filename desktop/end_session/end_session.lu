@@ -256,6 +256,11 @@ pub fn waiting(mut s: State, turn: u64, program: str, remaining: int) {
     s.revision += 1
 }
 
+/// Every window has agreed and the server is closing them.
+pub fn committed(mut s: State, _turn: u64) {
+    if s.revision < 0 { s.revision = 0 }
+}
+
 /// The end was called off: by a program, or with no name from the sheet.
 pub fn cancelled(mut s: State, turn: u64, program: str, now: int) {
     if s.phase == IDLE then return

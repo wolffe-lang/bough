@@ -53,6 +53,8 @@ if [ "${1:-}" = --headless ]; then
         target/native/canopy target/native/horizon-steady "$work"
     python3 -I -B desktop/first_light/end-headless.py target/native/horizon-headless \
         target/native/canopy target/native/horizon-manager target/native/horizon-close-probe "$work"
+    python3 -I -B desktop/first_light/commit-headless.py target/native/horizon-headless \
+        target/native/canopy target/native/horizon-manager target/native/ask-probe "$work"
     python3 -I -B desktop/first_light/mouse-headless.py target/native/horizon-headless \
         target/native/canopy target/native/horizon-manager "$work"
     python3 -I -B desktop/first_light/dock-headless.py target/native/horizon-headless \
