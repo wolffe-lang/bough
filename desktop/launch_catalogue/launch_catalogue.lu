@@ -11,6 +11,7 @@ fn pins() -> List[launch_bar.Pin] {
     [
         launch_bar.Pin { unit: "hollow", label: "Hollow", picture: launch_bar.TERMINAL },
         launch_bar.Pin { unit: "glade", label: "Glade", picture: launch_bar.FOLDER },
+        launch_bar.Pin { unit: "settings", label: "Settings", picture: launch_bar.DIAL },
     ]
 }
 

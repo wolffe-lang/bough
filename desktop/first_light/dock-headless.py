@@ -1,6 +1,7 @@
 """The dock on a headless screen at one and two pixels a point: the bar has no
 program button beside it, resting on an icon shows its name, a click starts
-its program, and the keyboard alone starts the other one."""
+its program, and the keyboard alone starts the other one. Settings stands in
+it where it is installed, and a click starts it."""
 
 import importlib.util
 import os
@@ -32,6 +33,19 @@ say started
 '''
 
 
+SETTINGS = '''limit 20000
+wait shell 1
+wait panels 2
+pause 800
+screen 512 724
+pause 300
+press left
+release left
+wait windows 1
+say started
+'''
+
+
 def executable(path, *args):
     path.write_text('#!/bin/sh\nexec ' + shlex.join(map(str, args)) + '\n')
     path.chmod(0o700)
@@ -54,6 +68,31 @@ def pixels(path, left, right, top, bottom):
                 x += n
             rows.append(tuple(row))
     return tuple(rows)
+
+
+def settings(server, canopy, manager, probe, work):
+    """The only program there is Settings: its icon is in the middle."""
+    home, apps, programs, state = (work / name for name in ('home', 'apps', 'programs', 'state'))
+    for directory in (home, apps, programs, state):
+        directory.mkdir()
+    (apps / 'settings.aurora-app').write_text('aurora-app 1\nunit = settings\nname = Settings\n', encoding='ascii')
+    executable(programs / 'settings', probe, 'app', state, 'decline')
+    wrapper, output, shell, scenario = (work / name for name in ('manager', 'output', 'shell', 'scenario'))
+    executable(wrapper, manager, '--catalogue', apps, '--programs', programs)
+    shell.write_text('#!/bin/sh\n'
+                     f'until grep -qs "horizon-manager: ready" {shlex.quote(str(output))}; do sleep 0.05; done\n'
+                     'exec ' + shlex.join([str(canopy), '--catalogue', str(apps)]) + '\n')
+    shell.chmod(0o700)
+    scenario.write_text(SETTINGS)
+    env = {'HOME': str(home), 'SHELL': '/bin/sh', 'LC_ALL': 'C', 'PATH': '/usr/bin:/bin', 'CANOPY_CLOCK': 'off'}
+    command = [str(server), '--screen', '1024x769', '--scenario', str(scenario), '--manager', str(wrapper),
+               '--shell', str(shell), str(work / 'd')]
+    with output.open('w') as log:
+        got = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=120)
+    said = output.read_text(errors='replace')
+    if got.returncode != 0 or 'started' not in said:
+        raise ValueError(f'settings: the click started nothing: status {got.returncode}: {said[-3000:]}')
+    print('PASS dock-headless.settings')
 
 
 def run(server, canopy, manager, probe, scale, work):
@@ -115,6 +154,8 @@ def main():
     for scale in (1, 2):
         with tempfile.TemporaryDirectory(prefix='bd-', dir=scratch) as directory:
             run(server, canopy, manager, probe, scale, Path(directory))
+    with tempfile.TemporaryDirectory(prefix='bd-', dir=scratch) as directory:
+        settings(server, canopy, manager, probe, Path(directory))
 
 
 if __name__ == '__main__':

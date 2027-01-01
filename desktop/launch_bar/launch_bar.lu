@@ -12,6 +12,9 @@ pub const TERMINAL: int = 1
 /// Tabbed folder.
 pub const FOLDER: int = 2
 
+/// A dial with a hole, for Settings.
+pub const DIAL: int = 3
+
 /// A pinned programme's catalogue selector and local presentation.
 pub struct Pin {
     pub unit: str,
@@ -126,7 +129,7 @@ fn text(
     letters.draw(mut image, pigment.area(image), x, y, bytes, 0, bytes.len, mut face, ink)
 }
 
-// Hand drawn on a 14×12 point grid: a terminal bezel with a prompt and a tabbed folder.
+// Hand drawn on a 14×12 point grid: a terminal bezel with a prompt, a tabbed folder and a dial with three lobes.
 fn stencil(picture: int) -> List[str] {
     if picture == TERMINAL {
         return [
@@ -158,6 +161,22 @@ fn stencil(picture: int) -> List[str] {
             "#............#",
             "#............#",
             ".############.",
+        ]
+    }
+    if picture == DIAL {
+        return [
+            ".....####.....",
+            "....######....",
+            "....######....",
+            "...########...",
+            "..####..####..",
+            ".####....####.",
+            "#####....#####",
+            "######..######",
+            "##############",
+            "##############",
+            ".#####..#####.",
+            "..###....###..",
         ]
     }
     []
