@@ -1040,6 +1040,9 @@ fn session_event(mut c: far.Connection, mut bar: Bar, e: far.Event) -> bool {
     } else if e.kind == far.CLOSING_WAITING {
         let got = far.as_closing_waiting(e) else |_| return false
         end_session.waiting(mut bar.ending, got.turn, got.program, got.remaining)
+    } else if e.kind == far.ASKING_COMMITTED {
+        let got = far.as_asking_committed(e) else |_| return false
+        end_session.committed(mut bar.ending, got.turn)
     } else if e.kind == far.CLOSING_CANCELLED {
         let got = far.as_closing_cancelled(e) else |_| return false
         end_session.cancelled(mut bar.ending, got.turn, got.program, now)
@@ -1286,7 +1289,10 @@ fn main() -> int {
         print("canopy: could not open the first-light trace")
         return 6
     }
-    var c = far.connect("canopy", ["core", "shell", "commands", "session_close"]) else |e| {
+    var c = far.connect(
+        "canopy",
+        ["core", "shell", "commands", "session_close", "session_ask"],
+    ) else |e| {
         print("canopy: {e}")
         let _ = bough_trace.close(take trace, false)
         return 3

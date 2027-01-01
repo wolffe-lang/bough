@@ -116,7 +116,7 @@ fn text(
     ink: pigment.Color,
 ) {
     let b = value.bytes()
-    letters.draw(mut image, pigment.area(image), x, y, b, 0, b.len, mut face, ink)
+    letters.draw(mut image, pigment.area(image), x, y, b, 0, b.len, 0, mut face, ink)
 }
 
 /// Draw the strip into its rectangle at the given origin (or at zero in a patch buffer).

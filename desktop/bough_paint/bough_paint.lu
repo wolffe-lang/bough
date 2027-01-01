@@ -20,7 +20,7 @@ fn paint_text(
 ) {
     let bytes = label.bytes()
     let left = x + w - letters.width(face, label, 0)
-    letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, mut face, ink)
+    letters.draw(mut image, pigment.area(image), left, y, bytes, 0, bytes.len, 0, mut face, ink)
 }
 
 /// The colour of the bar's words and marks.
@@ -68,6 +68,7 @@ pub fn base(
             title,
             0,
             title.len,
+            0,
             mut face,
             rgb(theme.colour(palette, dark, theme.TEXT)),
         )

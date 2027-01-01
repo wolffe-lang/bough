@@ -14,7 +14,8 @@ pub const MENU: int = 1
 /// Cancel or End Session.
 pub const CONFIRM: int = 2
 
-/// Cancel or End now, while programs are asked.
+/// Cancel or End now, while programs are asked; Wait or End now once all have
+/// agreed and are being closed.
 pub const ASKING: int = 3
 
 /// What this system is, with Close.
@@ -77,6 +78,8 @@ pub struct State {
     phase: int,
     tag: int,
     turn: u64,
+    // Every window has agreed: the server takes no Cancel any more.
+    closing: bool,
     program: List[byte],
     note: List[byte],
     expires: int,
@@ -92,6 +95,7 @@ pub fn new() -> State {
         phase: IDLE,
         tag: 0,
         turn: 0,
+        closing: false,
         program: List[byte](),
         note: List[byte](),
         expires: -1,
@@ -125,6 +129,7 @@ fn rest(mut s: State) {
     s.phase = IDLE
     s.tag = 0
     s.turn = 0
+    s.closing = false
     (mut s.program).reset()
 }
 
@@ -210,7 +215,9 @@ fn choose(mut s: State) -> int {
         s.revision += 1
         return SUBMIT
     }
-    let action = if s.focus == 0 then CANCEL_END else END_NOW
+    // The first answer of a closing session only takes the sheet away.
+    let first = if s.closing then NONE else CANCEL_END
+    let action = if s.focus == 0 then first else END_NOW
     show(mut s, CLOSED)
     action
 }
@@ -256,6 +263,18 @@ pub fn waiting(mut s: State, turn: u64, program: str, remaining: int) {
     s.revision += 1
 }
 
+/// Every window has agreed and the server is closing them.
+pub fn committed(mut s: State, turn: u64) {
+    if s.phase == IDLE then return
+    s.phase = ENDING
+    s.turn = turn
+    s.closing = true
+    // What the sheet asks has changed under the keys and under the pointer.
+    s.focus = 0
+    s.armed = -1
+    s.revision += 1
+}
+
 /// The end was called off: by a program, or with no name from the sheet.
 pub fn cancelled(mut s: State, turn: u64, program: str, now: int) {
     if s.phase == IDLE then return
@@ -286,12 +305,20 @@ pub fn view(s: State) -> View {
         second = "End Session"
     } else if s.open == ASKING {
         title = "Waiting for {program}"
-        first = "Cancel"
+        first = if s.closing then "Wait" else "Cancel"
         second = "End now"
     }
     var message = if s.expires >= 0 then load(s.note) else ""
     if s.phase == ENDING {
-        message = if s.turn == 0 then "Ending the session..." else "Waiting for {program}. Super+M"
+        // Nothing is named between the agreement and the first word of who is left.
+        let who = if program == "" then "programs" else program
+        message = if s.turn == 0 {
+            "Ending the session..."
+        } else if s.closing {
+            "Closing. Waiting for {who}. Super+M"
+        } else {
+            "Waiting for {program}. Super+M"
+        }
     }
     View {
         open: s.open,
