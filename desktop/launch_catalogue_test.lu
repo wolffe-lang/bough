@@ -16,7 +16,10 @@ fn test_only_valid_installed_units_appear_and_hollow_comes_first() {
     assert(pins.len == 2)
     assert(pins[0].unit == "hollow" && pins[0].label == "Hollow")
     assert(pins[1].unit == "glade" && pins[1].label == "Glade")
-    let no_glade = launch_catalogue.offered(catalogue.collect([copy terminal, malformed, other]), true)
+    let no_glade = launch_catalogue.offered(
+        catalogue.collect([copy terminal, malformed, other]),
+        true,
+    )
     assert(no_glade.len == 1 && no_glade[0].unit == "hollow")
     let doubled = launch_catalogue.offered(catalogue.collect([terminal, manager, extra]), true)
     assert(doubled.len == 1 && doubled[0].unit == "hollow")
@@ -29,4 +32,20 @@ fn test_without_commands_or_a_snapshot_no_launch_button_is_offered() {
     assert(launch_catalogue.offered(offered, false).len == 0)
     assert(launch_catalogue.offered(offered, true).len == 1)
     assert(launch_catalogue.offered(catalogue.collect([]), true).len == 0)
+}
+
+fn test_settings_comes_last_and_only_where_it_is_installed() {
+    let own = source("b.aurora-app", "settings", "Settings")
+    let terminal = source("z.aurora-app", "hollow", "Terminal")
+    let manager = source("a.aurora-app", "glade", "File manager")
+    let all = launch_catalogue.offered(
+        catalogue.collect([copy own, copy manager, copy terminal]),
+        true,
+    )
+    assert(all.len == 3)
+    assert(all[2].unit == "settings" && all[2].label == "Settings")
+    let alone = launch_catalogue.offered(catalogue.collect([own]), true)
+    assert(alone.len == 1 && alone[0].unit == "settings")
+    let without = launch_catalogue.offered(catalogue.collect([terminal, manager]), true)
+    assert(without.len == 2 && without[1].unit == "glade")
 }

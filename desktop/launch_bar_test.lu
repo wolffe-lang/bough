@@ -88,3 +88,32 @@ fn test_a_message_has_its_place_in_a_bar_without_buttons() {
     pigment.end_bitmap(take image)
     letters.end(take face)
 }
+
+// How a pin's picture looks in a bar, a letter for each pixel of its place.
+fn drawn(picture: int) -> str {
+    var out = ""
+    let pin = launch_bar.Pin { unit: "x", label: "", picture: picture }
+    let l = launch_bar.layout(200, 32, 1, 1, 0, [pin], false)
+    var face = letters.face(1, 1) else |_| return "no letters"
+    var image = pigment.bitmap(200, 32, pigment.BGRX) else {
+        letters.end(take face)
+        return "no picture"
+    }
+    launch_bar.draw(mut image, mut face, l, 1, 1, false, "", "")
+    let ground = pigment.pixel(image, 99, 8)
+    for y in 10..22 {
+        for x in 103..117 { out += if pigment.pixel(image, x, y) == ground then "." else "#" }
+    }
+    pigment.end_bitmap(take image)
+    letters.end(take face)
+    out
+}
+
+fn test_each_pin_has_a_picture_of_its_own() {
+    let all = [drawn(launch_bar.TERMINAL), drawn(launch_bar.FOLDER), drawn(launch_bar.DIAL)]
+    for i in 0..all.len {
+        assert(all[i].len == 14 * 12)
+        assert(all[i].contains("#"))
+        for k in 0..i { assert(all[i] != all[k]) }
+    }
+}

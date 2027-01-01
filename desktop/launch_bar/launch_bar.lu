@@ -12,6 +12,9 @@ pub const TERMINAL: int = 1
 /// Tabbed folder.
 pub const FOLDER: int = 2
 
+/// A dial with a hole, for Settings.
+pub const DIAL: int = 3
+
 /// A pinned programme's catalogue selector and local presentation.
 pub struct Pin {
     pub unit: str,
