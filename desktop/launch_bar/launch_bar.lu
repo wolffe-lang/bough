@@ -129,7 +129,7 @@ fn text(
     letters.draw(mut image, pigment.area(image), x, y, bytes, 0, bytes.len, mut face, ink)
 }
 
-// Hand drawn on a 14×12 point grid: a terminal bezel with a prompt and a tabbed folder.
+// Hand drawn on a 14×12 point grid: a terminal bezel with a prompt, a tabbed folder and a dial with three lobes.
 fn stencil(picture: int) -> List[str] {
     if picture == TERMINAL {
         return [
@@ -161,6 +161,22 @@ fn stencil(picture: int) -> List[str] {
             "#............#",
             "#............#",
             ".############.",
+        ]
+    }
+    if picture == DIAL {
+        return [
+            ".....####.....",
+            "....######....",
+            "....######....",
+            "...########...",
+            "..####..####..",
+            ".####....####.",
+            "#####....#####",
+            "######..######",
+            "##############",
+            "##############",
+            ".#####..#####.",
+            "..###....###..",
         ]
     }
     []

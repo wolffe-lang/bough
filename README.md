@@ -34,7 +34,7 @@ Clock-on idle and PAX remain unmeasured.
 
 The buttons stand in the bar only where the dock does not: with `CANOPY_DOCK=off` in the environment, or when the dock could not be shown. The line that says a start failed, or which program keeps the session open, is drawn either way.
 
-Bough shows Hollow and Glade in that order when the session offers their units. Canopy reads the `.aurora-app` descriptors in `/usr/share/aurora/apps` once at startup. `canopy --catalogue DIRECTORY` selects an explicit fixture directory. An image must install those descriptors together with a launch-capable Horizon server and its session manager; a session with no catalogue displays no program buttons.
+Bough shows Hollow, Glade and Settings in that order when the session offers their units. Canopy reads the `.aurora-app` descriptors in `/usr/share/aurora/apps` once at startup. `canopy --catalogue DIRECTORY` selects an explicit fixture directory. An image must install those descriptors together with a launch-capable Horizon server and its session manager; a session with no catalogue displays no program buttons.
 
 Press and release the same button to ask the manager to start that program. The waiting mark means the request was accepted, not that it started. A matching completion clears it; a failure leaves a brief message without taking focus. The launcher does not run commands itself, retry starts, or poll the catalogue. A successful start does not promise a window. A searchable app list and installed-app discovery are not included.
 
